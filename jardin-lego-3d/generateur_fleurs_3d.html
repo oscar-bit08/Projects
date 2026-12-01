@@ -1,0 +1,3665 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Générateur de fleurs 3D</title>
+<style>
+  :root {
+    --panel: rgba(255,255,255,0.86); --text: #1f2937; --muted: #6b7280; --border: rgba(15,23,42,0.10);
+    --accent: #2563eb; --accent-soft: #e6eeff; --field: #ffffff;
+    --warn-bg: #fff7ed; --warn-border: #fed7aa; --warn-text: #7c2d12;
+    --shadow: 0 6px 24px rgba(15,23,42,0.14);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --panel: rgba(24,28,36,0.86); --text: #e5e7eb; --muted: #9ca3af; --border: rgba(255,255,255,0.12);
+      --accent: #60a5fa; --accent-soft: rgba(96,165,250,0.18); --field: #2a2f3a;
+      --warn-bg: rgba(251,146,60,0.14); --warn-border: rgba(251,146,60,0.4); --warn-text: #fdba74;
+      --shadow: 0 6px 24px rgba(0,0,0,0.4);
+    }
+  }
+  :root[data-theme="dark"] {
+    --panel: rgba(24,28,36,0.86); --text: #e5e7eb; --muted: #9ca3af; --border: rgba(255,255,255,0.12);
+    --accent: #60a5fa; --accent-soft: rgba(96,165,250,0.18); --field: #2a2f3a;
+    --warn-bg: rgba(251,146,60,0.14); --warn-border: rgba(251,146,60,0.4); --warn-text: #fdba74;
+    --shadow: 0 6px 24px rgba(0,0,0,0.4);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #cfe9f7; color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+
+  #scene { position: absolute; inset: 0; z-index: 0; }
+  #scene canvas { display: block; cursor: grab; touch-action: none; }
+  #scene canvas:active { cursor: grabbing; }
+
+  #ui { position: absolute; top: 0; left: 0; right: 0; z-index: 2; pointer-events: none; }
+
+  /* Barre du haut */
+  .bar {
+    pointer-events: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+    padding: calc(env(safe-area-inset-top, 0px) + 10px) 14px 10px;
+    background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-bottom: 1px solid var(--border); box-shadow: var(--shadow);
+  }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 17px; letter-spacing: -0.2px; margin-right: 6px; }
+  .field { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+  select {
+    min-width: 170px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--field); color: var(--text); font-size: 14px;
+  }
+  option { background: var(--field); color: var(--text); }
+  .badge { background: var(--accent-soft); color: var(--accent); font-weight: 700; font-size: 13px; padding: 5px 11px; border-radius: 999px; }
+  .spacer { flex: 1; }
+  .btn {
+    border: 1px solid var(--border); background: var(--field); color: var(--text);
+    padding: 7px 13px; border-radius: 10px; font-size: 13px; cursor: pointer; transition: background .15s, transform .15s;
+  }
+  .btn:hover { transform: translateY(-1px); }
+  .btn[aria-pressed="true"], .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  /* Panneaux flottants */
+  .dock { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 10px 14px; pointer-events: none; }
+  .card {
+    pointer-events: auto; background: var(--panel); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border: 1px solid var(--border); border-radius: 14px; box-shadow: var(--shadow);
+    padding: 12px 14px; width: min(520px, 100%);
+  }
+  .card.hidden { display: none; }
+  #invCard { margin-left: auto; width: min(380px, 100%); }
+  .card h2 { margin: 0 0 8px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.06em; }
+  .scroll { overflow-x: auto; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); padding: 6px 8px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 8px; text-align: center; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  tbody tr { cursor: pointer; }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr.selected td { background: var(--accent-soft); }
+  td.possible { font-weight: 700; font-size: 16px; }
+  td.dim { color: var(--muted); }
+  .warn { margin-top: 10px; padding: 9px 11px; border-radius: 10px; font-size: 13px; line-height: 1.4;
+    background: var(--warn-bg); border: 1px solid var(--warn-border); color: var(--warn-text); }
+  textarea {
+    width: 100%; height: 130px; padding: 8px; resize: vertical; border-radius: 10px; border: 1px solid var(--border);
+    background: var(--field); color: var(--text); font: 12px ui-monospace, Menlo, Consolas, monospace;
+  }
+  .row { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  #jsonMsg { margin-top: 8px; font-size: 12px; color: #dc2626; min-height: 1em; }
+  .dock { flex-wrap: wrap; }
+  .btn.small { padding: 4px 10px; font-size: 12px; margin-left: 6px; }
+  #stockCard { width: min(470px, 100%); }
+  .add-form { display: grid; grid-template-columns: 1fr 1fr 64px auto; gap: 6px; margin-bottom: 10px; }
+  .add-form select, .add-form input { min-width: 0; width: 100%; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border); background: var(--field); color: var(--text); font-size: 13px; }
+  #stockList { max-height: 40vh; overflow-y: auto; padding-right: 2px; }
+  .grp { display: flex; justify-content: space-between; align-items: center; margin: 12px 0 4px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.05em; }
+  .grp:first-child { margin-top: 0; }
+  .grp-total { background: var(--accent-soft); color: var(--accent); padding: 1px 8px; border-radius: 999px; }
+  .stock-row { display: flex; align-items: center; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--border); }
+  .swatch { width: 14px; height: 14px; border-radius: 50%; border: 1px solid var(--border); flex: none; }
+  .stock-label { flex: 1; min-width: 0; display: flex; flex-direction: column; font-size: 13px; line-height: 1.25; }
+  .stock-type { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stock-color { font-size: 11px; color: var(--muted); }
+  .qbtn { width: 26px; height: 26px; border-radius: 8px; border: 1px solid var(--border); background: var(--field); color: var(--text); font-size: 16px; line-height: 1; cursor: pointer; }
+  .qbtn:hover { background: var(--accent-soft); }
+  .qinput { width: 50px; padding: 4px; text-align: center; border-radius: 8px; border: 1px solid var(--border); background: var(--field); color: var(--text); font-size: 13px; }
+  .empty-row { font-size: 12px; color: var(--muted); padding: 4px 0; }
+  .note { margin-top: 8px; font-size: 12px; color: var(--muted); }
+  .stock-total { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 2px solid var(--border); font-size: 14px; font-weight: 700; }
+  .stock-total .grp-total { font-size: 15px; padding: 2px 12px; }
+  .qbtn.ten { width: auto; min-width: 34px; padding: 0 5px; font-size: 11px; font-weight: 700; }
+  .grp-ctl { display: flex; align-items: center; gap: 4px; }
+  .grp .qbtn { text-transform: none; letter-spacing: 0; height: 22px; }
+  .delta { margin-left: 6px; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; }
+  .delta.up { background: rgba(34,197,94,0.20); color: #16a34a; }
+  .delta.down { background: rgba(239,68,68,0.20); color: #dc2626; }
+  @keyframes flashUp { from { background: rgba(34,197,94,0.45); } to { background: transparent; } }
+  @keyframes flashDown { from { background: rgba(239,68,68,0.40); } to { background: transparent; } }
+  tr.flash-up td { animation: flashUp 1.6s ease-out; }
+  tr.flash-down td { animation: flashDown 1.6s ease-out; }
+  #toast {
+    position: absolute; z-index: 3; left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 54px);
+    transform: translateX(-50%) translateY(10px); display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: center;
+    max-width: calc(100% - 24px); padding: 8px 12px; border-radius: 14px; background: var(--panel);
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border: 1px solid var(--border); box-shadow: var(--shadow);
+    opacity: 0; pointer-events: none; transition: opacity .25s, transform .25s;
+  }
+  #toast.show { opacity: 1; transform: translateX(-50%); pointer-events: auto; }
+  .toast-title { font-size: 12px; color: var(--muted); }
+  .chip { border: none; border-radius: 999px; padding: 5px 12px; font-size: 13px; font-weight: 700; cursor: pointer; color: #fff; }
+  .chip.up { background: #16a34a; }
+  .chip.down { background: #dc2626; }
+
+  #empty { position: absolute; z-index: 1; left: 50%; top: 55%; transform: translate(-50%, -50%); display: none;
+    background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px 18px; font-size: 14px; box-shadow: var(--shadow); }
+  #hint {
+    position: absolute; z-index: 1; left: 50%; transform: translateX(-50%);
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+    font-size: 12px; color: var(--text); white-space: nowrap; pointer-events: none;
+    background: var(--panel); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    padding: 6px 14px; border-radius: 999px; border: 1px solid var(--border);
+  }
+
+  @media (max-width: 700px) {
+    .brand-text { display: none; }
+    .dock { flex-direction: column; align-items: stretch; }
+    #invCard, #stockCard { margin-left: 0; width: 100%; }
+    .add-form { grid-template-columns: 1fr 1fr; }
+    select { min-width: 130px; }
+  }
+  .name-input { width: 150px; padding: 7px 10px; border-radius: 10px; border: 1px solid var(--border); background: var(--field); color: var(--text); font-size: 14px; }
+  .garden-info { margin-top: 10px; font-size: 13px; line-height: 1.45; }
+  .garden-info small { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; }
+  .all-row { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; padding: 8px 10px; border-radius: 10px; background: var(--accent-soft); font-size: 13px; font-weight: 600; }
+  .all-row span { flex: 1; }
+  .picked { position: absolute; z-index: 3; left: 14px; bottom: calc(env(safe-area-inset-bottom, 0px) + 54px); width: min(300px, calc(100% - 28px)); padding: 12px 14px; }
+  .picked-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 16px; }
+  .picked-head strong { flex: 1; }
+  .swatch.big { width: 18px; height: 18px; }
+  .picked-row { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-top: 1px solid var(--border); font-size: 13px; }
+  .picked-row span { color: var(--muted); }
+  .picked-row b { text-align: right; }
+  .flow input { width: 110px; accent-color: var(--accent); }
+  .flow b { min-width: 1.6em; text-align: right; color: var(--text); }
+  #hud { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
+  #hud.hidden { display: none; }
+  #cross { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: rgba(255,255,255,0.9); box-shadow: 0 0 0 2px rgba(0,0,0,0.45); }
+  .hud-card { position: absolute; background: var(--panel); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--border); border-radius: 12px; padding: 8px 14px; font-size: 13px; box-shadow: var(--shadow); }
+  #hudPrompt { left: 50%; top: calc(50% + 28px); transform: translateX(-50%); text-align: center; max-width: calc(100% - 32px); }
+  #hudPrompt.go { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; }
+  #hudStatus { left: 14px; top: calc(env(safe-area-inset-top, 0px) + 12px); font-weight: 600; }
+  .hud-top { position: absolute; right: 14px; top: calc(env(safe-area-inset-top, 0px) + 12px); display: flex; gap: 8px; pointer-events: auto; }
+  .hud-help { left: 50%; bottom: calc(env(safe-area-inset-bottom, 0px) + 14px); transform: translateX(-50%); font-size: 12px; text-align: center; max-width: calc(100% - 32px); }
+  .touch { display: none; pointer-events: auto; }
+  #joy { position: absolute; left: 22px; bottom: calc(env(safe-area-inset-bottom, 0px) + 30px); width: 120px; height: 120px; border-radius: 50%; background: rgba(255,255,255,0.25); border: 2px solid rgba(255,255,255,0.6); align-items: center; justify-content: center; touch-action: none; }
+  #joyThumb { width: 52px; height: 52px; border-radius: 50%; background: rgba(255,255,255,0.85); box-shadow: 0 2px 8px rgba(0,0,0,0.3); }
+  .act { position: absolute; right: 24px; bottom: calc(env(safe-area-inset-bottom, 0px) + 44px); width: 84px; height: 84px; border-radius: 50%; font-size: 15px; font-weight: 700; justify-content: center; align-items: center; }
+  .act.jump { right: 120px; width: 66px; height: 66px; bottom: calc(env(safe-area-inset-bottom, 0px) + 34px); font-size: 13px; }
+  #hudFlash { left: 50%; top: 16%; transform: translateX(-50%); opacity: 0; transition: opacity .25s; text-align: center; background: #b91c1c; color: #fff; border-color: #7f1d1d; font-weight: 700; }
+  #hudFlash.show { opacity: 1; }
+  .act.wish { right: 24px; bottom: calc(env(safe-area-inset-bottom, 0px) + 140px); width: 72px; height: 72px; font-size: 13px; }
+  .touch.wish { display: none !important; }
+  #hudFlash.ok { background: #15803d; border-color: #14532d; }
+  #hudFlash.info { background: var(--panel); color: var(--text); border-color: var(--border); font-weight: 600; }
+  .banner { position: absolute; z-index: 6; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 78px); transform: translate(-50%, -16px); opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s; background: linear-gradient(90deg, #2563eb, #7c3aed); color: #fff; font-weight: 700; padding: 10px 18px; border-radius: 999px; box-shadow: var(--shadow); text-align: center; max-width: calc(100% - 28px); }
+  .banner.show { opacity: 1; transform: translate(-50%, 0); }
+  @media (pointer: coarse) { .touch { display: flex; } .hud-help { display: none; } .touch.wish.near { display: flex !important; } }
+</style>
+</head>
+<body>
+
+<div id="scene"></div>
+
+<div id="ui">
+  <header class="bar">
+    <div class="brand"><span aria-hidden="true">🌷</span><span class="brand-text">Générateur de fleurs</span></div>
+    <label class="field"><span>Vue</span><select id="flowerSelect"></select></label>
+    <label class="field"><span>Jardin</span><input id="gardenName" class="name-input" type="text" maxlength="28" value="Jardin LEGO" aria-label="Nom du jardin"></label>
+    <span id="badge" class="badge"></span>
+    <label class="field flow"><span>Clients/min</span><input id="flowRate" type="range" min="0" max="30" step="1" value="8" aria-label="Débit de clients par minute"><b id="flowVal">8</b></label>
+    <label class="field flow"><span>Pousses/min</span><input id="growRate" type="range" min="0" max="12" step="1" value="5" aria-label="Pousses automatiques par minute et par massif"><b id="growVal">5</b></label>
+    <span id="salesInfo" class="badge">Ventes : 0 · 0,00 €</span>
+    <span class="spacer"></span>
+    <button id="walkBtn" class="btn" aria-pressed="false" title="Se promener dans le jardin à la première personne">🚶 Visite</button>
+    <button id="nightBtn" class="btn" aria-pressed="false">🌙 Nuit</button>
+    <button id="tableBtn" class="btn" aria-pressed="true">Tableau</button>
+    <button id="stockBtn" class="btn" aria-pressed="false">Stock</button>
+    <button id="invBtn" class="btn" aria-pressed="false">JSON</button>
+  </header>
+  <div class="dock">
+    <section id="tableCard" class="card">
+      <h2>Fleurs réalisables</h2>
+      <div class="scroll"><div id="tableHost"></div></div>
+      <div id="gardenInfo" class="garden-info"></div>
+      <div id="liveInfo" class="garden-info"></div>
+      <div id="missing" class="warn"><span id="missingText"></span><button id="fillMissing" class="btn small">+ Ajouter ce qui manque</button></div>
+    </section>
+    <section id="stockCard" class="card hidden">
+      <h2>Stock</h2>
+      <div class="all-row">
+        <span>Toutes les catégories</span>
+        <button id="allMinus" class="qbtn ten" title="Retirer 10 pièces dans chaque catégorie">−10</button>
+        <button id="allPlus" class="qbtn ten" title="Ajouter 10 pièces dans chaque catégorie">+10</button>
+      </div>
+      <div class="add-form">
+        <select id="addRole" aria-label="Type de pièce">
+          <option value="petale">Pétale</option>
+          <option value="tige">Tige</option>
+          <option value="feuille">Feuille</option>
+          <option value="centre">Centre</option>
+        </select>
+        <select id="addColor" aria-label="Couleur"></select>
+        <input id="addQty" type="number" min="1" max="999" value="1" aria-label="Quantité">
+        <button id="addBtn" class="btn primary">Ajouter</button>
+      </div>
+      <div id="stockList"></div>
+      <div id="stockTotal" class="stock-total"></div>
+      <div id="stockNote" class="note"></div>
+    </section>
+    <section id="invCard" class="card hidden">
+      <h2>Inventaire JSON</h2>
+      <textarea id="jsonInput" placeholder="Colle ton inventaire JSON ici (vide = inventaire par défaut)"></textarea>
+      <div class="row">
+        <button id="applyBtn" class="btn primary">Appliquer</button>
+        <button id="resetBtn" class="btn">Inventaire par défaut</button>
+      </div>
+      <div id="jsonMsg"></div>
+    </section>
+  </div>
+</div>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<div id="empty">Aucune fleur possible avec cet inventaire.</div>
+<div id="hint">Glisser : tourner · Clic droit : se déplacer · Molette : zoom · Clic : fleur</div>
+<div id="picked" class="card picked hidden" role="status" aria-live="polite"></div>
+<div id="banner" class="banner" role="status" aria-live="polite"></div>
+<div id="hud" class="hidden">
+  <div id="cross"></div>
+  <div id="hudPrompt" class="hud-card" aria-live="polite"></div>
+  <div id="hudStatus" class="hud-card"></div>
+  <div class="hud-top"><button id="hudNight" class="btn">🌙 Nuit</button><button id="hudExit" class="btn primary">✕ Quitter la visite</button></div>
+  <div id="hudHelp" class="hud-card hud-help">ZQSD / WASD ou flèches : marcher · Maj : courir · Glisser (ou souris verrouillée) : regarder · Espace : sauter · E ou clic : cueillir / offrir · F : jeter une pièce à la fontaine · Échap : quitter</div>
+  <div id="joy" class="touch"><div id="joyThumb"></div></div>
+  <button id="actBtn" class="btn primary touch act">Agir</button>
+  <button id="jumpBtn" class="btn touch act jump">Sauter</button>
+  <div id="hudFlash" class="hud-card"></div>
+  <button id="wishBtn" class="btn touch act wish">Vœu 🪙</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// ---------- Inventaire par défaut ----------
+const DEFAULT_DATA = [
+  {"type": "Petale en demi-cercle", "couleur": "Rose clair", "quantite": 20},
+  {"type": "Fleur a 5 petales", "couleur": "Rose clair", "quantite": 4},
+  {"type": "Fleur a 5 petales", "couleur": "Rose fonce", "quantite": 4},
+  {"type": "Goutte / petale ovale", "couleur": "Rose fonce", "quantite": 3},
+  {"type": "Goutte / petale ovale", "couleur": "Rose clair", "quantite": 6},
+  {"type": "Petit element de fleur (bouton)", "couleur": "Rose", "quantite": 2},
+  {"type": "Piece a crochet / pince", "couleur": "Rose clair", "quantite": 8},
+  {"type": "Disque plat rond", "couleur": "Rose clair", "quantite": 8},
+  {"type": "Petit cylindre / goujon", "couleur": "Rose", "quantite": 4},
+  {"type": "Baguette fine", "couleur": "Rose clair", "quantite": 2},
+  {"type": "Petit carre a tenon", "couleur": "Rose", "quantite": 2},
+  {"type": "Piece a crochet / pince", "couleur": "Rose", "quantite": 2},
+  {"type": "Grande feuille (losange)", "couleur": "Vert fonce", "quantite": 4},
+  {"type": "Petite feuille / demi-feuille", "couleur": "Vert fonce", "quantite": 2},
+  {"type": "Tige a tenons", "couleur": "Vert", "quantite": 6},
+  {"type": "Tige courbee (crochet)", "couleur": "Vert", "quantite": 2},
+  {"type": "Tige fine / baguette", "couleur": "Vert", "quantite": 3},
+  {"type": "Piece a 4 branches (croix)", "couleur": "Vert", "quantite": 1},
+  {"type": "Piece de connexion", "couleur": "Vert", "quantite": 8},
+  {"type": "Anneau / element rond", "couleur": "Vert fonce", "quantite": 3},
+  {"type": "Piece articulee", "couleur": "Vert", "quantite": 6},
+  {"type": "Brique 2x4", "couleur": "Orange", "quantite": 5},
+  {"type": "Plaque 1x8 a tenons", "couleur": "Orange", "quantite": 2},
+  {"type": "Plaque 1x10", "couleur": "Orange", "quantite": 2},
+  {"type": "Plaque 1x6", "couleur": "Orange", "quantite": 4},
+  {"type": "Plaque 1x4", "couleur": "Orange", "quantite": 2},
+  {"type": "Plaque 1x2", "couleur": "Orange", "quantite": 2},
+  {"type": "Brique 1x2", "couleur": "Orange", "quantite": 2},
+  {"type": "Piece courbee / arrondie", "couleur": "Orange", "quantite": 4},
+  {"type": "Disque marron a trous", "couleur": "Marron", "quantite": 1},
+  {"type": "Piece cylindrique a croix", "couleur": "Marron", "quantite": 4},
+  {"type": "Branche / piece en arc", "couleur": "Marron", "quantite": 2},
+  {"type": "Piece articulee", "couleur": "Marron", "quantite": 1},
+  {"type": "Piece fine dentelee", "couleur": "Marron", "quantite": 2},
+  {"type": "Anneau transparent avec pale", "couleur": "Vert transparent", "quantite": 2},
+  {"type": "Pot / cylindre", "couleur": "Turquoise", "quantite": 1},
+  {"type": "Disque de base", "couleur": "Blanc / translucide", "quantite": 1},
+  {"type": "Piece en forme de bec", "couleur": "Jaune pale", "quantite": 2},
+  {"type": "Anneau jaune", "couleur": "Jaune", "quantite": 2},
+  {"type": "Piece jaune-vert", "couleur": "Jaune-vert", "quantite": 2},
+  {"type": "Piece noire / grise", "couleur": "Noir", "quantite": 2},
+  {"type": "Piece blanche", "couleur": "Blanc", "quantite": 2}
+];
+
+// ---------- Recettes ----------
+// elev : inclinaison des pétales (grand = pétales relevés en coupe, petit = à plat)
+const RECIPES = [
+  { name: "Tulipe",     price: 3.5, petals: 4, stems: 1, leaves: 1, centres: 0, elev: 1.15 },
+  { name: "Marguerite", price: 4.5, petals: 8, stems: 1, leaves: 2, centres: 0, elev: 0.08 },
+  { name: "Pâquerette", price: 4, petals: 6, stems: 1, leaves: 1, centres: 1, elev: 0.05 },
+  // Rose : 12 pétales roses uniquement, disposition en spirale, pétales intérieurs relevés en bouton
+  { name: "Rose", price: 7, petals: 12, stems: 1, leaves: 2, centres: 0, petalColor: "rose", spiral: true, elev: (i, n) => (i < 4 ? 1.35 : i < 8 ? 1.0 : 0.6) }
+];
+const LABELS   = { petale: "pétales", tige: "tiges", feuille: "feuilles", centre: "centres" };
+const SINGULAR = { petale: "pétale",  tige: "tige",  feuille: "feuille",  centre: "centre" };
+const COUNT_CAP = 200;
+
+// ---------- Utilitaires ----------
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+function norm(s) {
+  return String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+}
+
+const PALETTE = {
+  "rose clair": 0xffb3d9, "rose fonce": 0xff4fa0, "rose": 0xff9ccb,
+  "vert fonce": 0x1d6b35, "vert transparent": 0x7fd39a, "vert": 0x2f8f3a,
+  "orange": 0xf08a3c, "marron": 0x6b3f22, "turquoise": 0x1fb8c8,
+  "blanc / translucide": 0xf2f2f2, "jaune pale": 0xf2e6a0, "jaune-vert": 0xb5d334,
+  "jaune": 0xf7d427, "noir": 0x222222, "blanc": 0xfafafa
+};
+const PALETTE_KEYS = Object.keys(PALETTE).sort((a, b) => b.length - a.length);
+function colorFor(name) {
+  const n = norm(name);
+  const key = PALETTE_KEYS.find(k => n === k) || PALETTE_KEYS.find(k => n.includes(k));
+  return key ? PALETTE[key] : 0x999999;
+}
+
+// pétale = « pétale » (hors fleurs entières), tige, feuille, centre = « bouton » ou « centre »
+function categorize(type) {
+  const t = norm(type);
+  if (t.includes("bouton") || t.includes("centre")) return "centre";
+  if (t.includes("fleur")) return null;
+  if (t.includes("petale")) return "petale";
+  if (t.includes("tige")) return "tige";
+  if (t.includes("feuille")) return "feuille";
+  return null;
+}
+
+// Regroupe les pièces identiques (même type et même couleur), les plus nombreuses en premier
+function buildPools(data) {
+  const pools = { petale: [], tige: [], feuille: [], centre: [] };
+  for (const it of data) {
+    if (!it || !it.type) continue;
+    const cat = categorize(it.type);
+    if (!cat) continue;
+    const qty = parseInt(it.quantite ?? it["quantité"] ?? it.quantity, 10) || 0;
+    if (qty <= 0) continue;
+    const key = norm(it.type) + "|" + norm(it.couleur);
+    const entry = pools[cat].find(p => p.key === key);
+    if (entry) entry.quantite += qty;
+    else pools[cat].push({ key, type: it.type, couleur: it.couleur, quantite: qty });
+  }
+  for (const k of Object.keys(pools)) pools[k].sort((a, b) => b.quantite - a.quantite);
+  return pools;
+}
+
+const total = list => list.reduce((s, p) => s + p.quantite, 0);
+
+// Pièces utilisables par une recette (la rose n’accepte que des pétales roses)
+function usable(r, role, pool) {
+  return role === "petale" && r.petalColor ? pool.filter(p => norm(p.couleur).includes(r.petalColor)) : pool;
+}
+
+function analyze(pools) {
+  return RECIPES.map(r => {
+    const needs = { petale: r.petals, tige: r.stems, feuille: r.leaves, centre: r.centres };
+    const avail = {};
+    let possible = Infinity;
+    for (const k of Object.keys(needs)) {
+      if (!needs[k]) continue;
+      avail[k] = total(usable(r, k, pools[k]));
+      possible = Math.min(possible, Math.floor(avail[k] / needs[k]));
+    }
+    if (!isFinite(possible)) possible = 0;
+    const limiting = Object.keys(needs).filter(k => needs[k] && Math.floor(avail[k] / needs[k]) === possible);
+    return { recipe: r, needs, avail, possible, limiting };
+  });
+}
+
+function missingForNext(res) {
+  const parts = [];
+  for (const k of Object.keys(res.needs)) {
+    if (!res.needs[k]) continue;
+    const short = res.needs[k] * (res.possible + 1) - res.avail[k];
+    if (short > 0) parts.push(`${short} ${short > 1 ? LABELS[k] : SINGULAR[k]}`);
+  }
+  return parts;
+}
+
+// ---------- Interface ----------
+const selectEl = document.getElementById("flowerSelect");
+const badgeEl = document.getElementById("badge");
+const tableHost = document.getElementById("tableHost");
+const missingEl = document.getElementById("missing");
+const tableCard = document.getElementById("tableCard");
+const invCard = document.getElementById("invCard");
+const tableBtn = document.getElementById("tableBtn");
+const invBtn = document.getElementById("invBtn");
+const emptyEl = document.getElementById("empty");
+const jsonMsg = document.getElementById("jsonMsg");
+const stockCard = document.getElementById("stockCard");
+const stockBtn = document.getElementById("stockBtn");
+const missingText = document.getElementById("missingText");
+const fillBtn = document.getElementById("fillMissing");
+const jsonInput = document.getElementById("jsonInput");
+const addRole = document.getElementById("addRole");
+const addColor = document.getElementById("addColor");
+const addQty = document.getElementById("addQty");
+
+let results = [];
+let currentPools = buildPools(DEFAULT_DATA);
+let inventory = [];
+let lastLeast = null;
+let lastDeltas = {};
+
+function setPanel(card, btn, open) {
+  card.classList.toggle("hidden", !open);
+  btn.setAttribute("aria-pressed", String(open));
+}
+tableBtn.addEventListener("click", () => setPanel(tableCard, tableBtn, tableCard.classList.contains("hidden")));
+invBtn.addEventListener("click", () => setPanel(invCard, invBtn, invCard.classList.contains("hidden")));
+stockBtn.addEventListener("click", () => setPanel(stockCard, stockBtn, stockCard.classList.contains("hidden")));
+if (window.innerWidth < 700) setPanel(tableCard, tableBtn, false);
+
+function renderSummary() {
+  tableHost.textContent = "";
+  const table = el("table");
+  const thead = el("thead");
+  const hr = el("tr");
+  ["Fleur", "Prix", "Pétales", "Tiges", "Feuilles", "Centres", "Possible", "Limite"].forEach(h => hr.appendChild(el("th", "", h)));
+  thead.appendChild(hr);
+  table.appendChild(thead);
+
+  const tbody = el("tbody");
+  results.forEach((res, i) => {
+    const tr = el("tr", (i === selectEl.selectedIndex - 1 ? "selected" : "") + (lastDeltas[res.recipe.name] ? (lastDeltas[res.recipe.name] > 0 ? " flash-up" : " flash-down") : ""));
+    tr.addEventListener("click", () => { selectEl.selectedIndex = i + 1; onSelectionChange(); });
+    tr.appendChild(el("td", "", res.recipe.name));
+    tr.appendChild(el("td", "", fmtPrice(res.recipe.price)));
+    ["petale", "tige", "feuille", "centre"].forEach(k => {
+      tr.appendChild(el("td", res.needs[k] ? "" : "dim", res.needs[k] ? String(res.needs[k]) : "—"));
+    });
+    const poss = el("td", "possible", String(res.possible));
+    const dlt = lastDeltas[res.recipe.name];
+    if (dlt) poss.appendChild(el("span", "delta " + (dlt > 0 ? "up" : "down"), (dlt > 0 ? "▲ +" : "▼ −") + Math.abs(dlt)));
+    tr.appendChild(poss);
+    tr.appendChild(el("td", "dim", res.limiting.map(k => LABELS[k]).join(", ") || "—"));
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  tableHost.appendChild(table);
+
+  const least = results.reduce((a, b) => (b.possible < a.possible ? b : a), results[0]);
+  if (least) {
+    const parts = missingForNext(least);
+    missingText.textContent = `Fleur la moins réalisable : ${least.recipe.name} (${least.possible}). Pour en faire une de plus, il manque : ${parts.join(" et ") || "rien"}.`;
+    lastLeast = least;
+    fillBtn.style.display = parts.length ? "" : "none";
+  }
+
+  const info = document.getElementById("gardenInfo");
+  info.textContent = "";
+  if (selectEl.selectedIndex <= 0) {
+    const g = gardenPlan.reduce((s, p) => s + p.n, 0);
+    badgeEl.textContent = `${g} ${g > 1 ? "fleurs" : "fleur"} dans le jardin`;
+    const mix = gardenPlan.map(p => `${p.n} ${p.res.recipe.name.toLowerCase()}${p.n > 1 ? "s" : ""}`).join(", ");
+    info.appendChild(el("strong", "", g ? `Jardin : ${mix}. Valeur : ${fmtPrice(gardenValue())}.` : "Aucune fleur possible avec ce stock."));
+    info.appendChild(el("small", "", "Les nombres du tableau sont des maximums pour chaque fleur prise seule. Le jardin les combine sans dépasser ton stock. Les massifs ronds ont jusqu'à 30 emplacements (plus petits si le jardin est serré) et des passages pour en faire le tour. Les places libres se remplissent seules (pousses) ou grâce aux passants qui plantent leurs fleurs. Clique sur une fleur pour voir son type et son prix."));
+  } else {
+    const cur = results[selectEl.selectedIndex - 1];
+    badgeEl.textContent = cur.possible > COUNT_CAP
+      ? `${cur.possible} possibles (${COUNT_CAP} affichées)`
+      : `${cur.possible} ${cur.possible > 1 ? "possibles" : "possible"}`;
+    info.appendChild(el("small", "", "Vue d’une seule fleur. Choisis « Jardin complet » pour tout voir."));
+  }
+}
+
+function fillSelect() {
+  const previous = Math.max(0, selectEl.selectedIndex);
+  selectEl.textContent = "";
+  const g = gardenPlan.reduce((s, p) => s + p.n, 0);
+  selectEl.appendChild(el("option", "", `Jardin complet (${g}) · valeur ${fmtPrice(gardenValue())}`));
+  results.forEach(res => selectEl.appendChild(el("option", "", `${res.recipe.name} · ${fmtPrice(res.recipe.price)} · ${res.possible} possible${res.possible > 1 ? "s" : ""}`)));
+  selectEl.selectedIndex = previous;
+}
+
+// ---------- Scène three.js ----------
+const container = document.getElementById("scene");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+container.appendChild(renderer.domElement);
+
+const HORIZON = 0xeaf6fc;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(HORIZON);
+scene.fog = new THREE.Fog(HORIZON, 70, 210);
+
+// Ciel : dégradé jour / nuit (les couleurs de chaque sommet sont échangées au changement de mode)
+const SKY_R = 480;
+const skyGeo = new THREE.SphereGeometry(SKY_R, 32, 16);
+function skyColors(topHex, midHex, horHex) {
+  const top = new THREE.Color(topHex), mid = new THREE.Color(midHex), hor = new THREE.Color(horHex);
+  const pos = skyGeo.attributes.position;
+  const out = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const h = Math.max(pos.getY(i) / SKY_R, 0);
+    const c = h < 0.35 ? hor.clone().lerp(mid, h / 0.35) : mid.clone().lerp(top, (h - 0.35) / 0.65);
+    out[i * 3] = c.r; out[i * 3 + 1] = c.g; out[i * 3 + 2] = c.b;
+  }
+  return out;
+}
+const SKY_DAY = skyColors(0x6eb4ee, 0xa8d8f7, HORIZON);
+const SKY_NIGHT = skyColors(0x04091c, 0x0b1a3d, 0x1b2f58);
+skyGeo.setAttribute("color", new THREE.Float32BufferAttribute(SKY_DAY.slice(), 3));
+const sky = new THREE.Mesh(skyGeo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.BackSide, fog: false, depthWrite: false }));
+sky.renderOrder = -1;
+scene.add(sky);
+
+// Étoiles et lune (visibles seulement la nuit)
+const stars = (() => {
+  const n = 700, arr = new Float32Array(n * 3);
+  let s = 7;
+  const r = () => { s += 1; const x = Math.sin(s * 78.233) * 43758.5453; return x - Math.floor(x); };
+  for (let i = 0; i < n; i++) {
+    const a = r() * Math.PI * 2, h = 0.08 + r() * 0.92, rad = Math.sqrt(1 - h * h);
+    arr[i * 3] = Math.cos(a) * rad * 460; arr[i * 3 + 1] = h * 460; arr[i * 3 + 2] = Math.sin(a) * rad * 460;
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute("position", new THREE.BufferAttribute(arr, 3));
+  const p = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xffffff, size: 2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0.9, depthWrite: false }));
+  p.visible = false;
+  return p;
+})();
+scene.add(stars);
+const moon = new THREE.Group();
+moon.add(new THREE.Mesh(new THREE.SphereGeometry(16, 24, 16), new THREE.MeshBasicMaterial({ color: 0xfff6d8, fog: false })));
+moon.add(new THREE.Mesh(new THREE.SphereGeometry(26, 24, 16), new THREE.MeshBasicMaterial({ color: 0xbcd0ff, transparent: true, opacity: 0.16, fog: false, depthWrite: false })));
+moon.position.set(-190, 175, -266);
+moon.visible = false;
+scene.add(moon);
+
+// Quelques nuages qui dérivent lentement
+const clouds = new THREE.Group();
+const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, fog: false });
+{
+  const cm = cloudMat;
+  let s = 1;
+  const r = () => { s += 1; const x = Math.sin(s * 91.7) * 43758.5453; return x - Math.floor(x); };
+  for (let i = 0; i < 12; i++) {
+    const cloud = new THREE.Group();
+    const blobs = 4 + Math.floor(r() * 3);
+    for (let b = 0; b < blobs; b++) {
+      const m = new THREE.Mesh(new THREE.SphereGeometry(10 + r() * 9, 14, 10), cm);
+      m.position.set((b - blobs / 2) * 13 + r() * 6, r() * 5, r() * 10 - 5);
+      m.scale.y = 0.45;
+      cloud.add(m);
+    }
+    const a = r() * Math.PI * 2, d = 160 + r() * 140;
+    cloud.position.set(Math.cos(a) * d, 70 + r() * 50, Math.sin(a) * d);
+    cloud.rotation.y = r() * Math.PI;
+    clouds.add(cloud);
+  }
+}
+scene.add(clouds);
+const camera = new THREE.PerspectiveCamera(45, window.innerWidth / window.innerHeight, 0.1, 600);
+
+const ambient = new THREE.AmbientLight(0xffffff, 0.25);
+scene.add(ambient);
+const hemi = new THREE.HemisphereLight(0xdcefff, 0x5a7a40, 0.35);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xfff4e0, 0.6);
+sun.position.set(25, 45, 20);
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.camera.left = -40; sun.shadow.camera.right = 40;
+sun.shadow.camera.top = 40; sun.shadow.camera.bottom = -40;
+sun.shadow.camera.far = 150;
+scene.add(sun);
+
+// Sol : herbe verte
+function grassTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 256;
+  const x = c.getContext("2d");
+  x.fillStyle = "#3a9a2c";
+  x.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 1400; i++) {
+    x.fillStyle = Math.random() < 0.5 ? "rgba(24,110,28,0.45)" : "rgba(90,190,50,0.40)";
+    x.fillRect(Math.random() * 256, Math.random() * 256, 2 + Math.random() * 3, 2 + Math.random() * 3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(60, 60);
+  return t;
+}
+const ground = new THREE.Mesh(
+  new THREE.CircleGeometry(450, 64),
+  new THREE.MeshStandardMaterial({ color: 0x2f9e2f, roughness: 1 })
+);
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+
+const flowers = new THREE.Group();
+scene.add(flowers);
+
+// ---------- Pièces LEGO ----------
+// Les modèles sont dessinés en « tenons » (1 tenon = 1 unité), puis réduits par U.
+const U = 0.42;
+const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+
+// Plastique brillant, un matériau par couleur
+const matCache = {};
+function matFor(name) {
+  const key = norm(name);
+  if (!matCache[key]) {
+    matCache[key] = new THREE.MeshStandardMaterial({ color: colorFor(name), roughness: 0.28, metalness: 0 });
+  }
+  return matCache[key];
+}
+// Plaque marron qui représente la terre
+const baseMat = new THREE.MeshStandardMaterial({ color: 0x8b4a1c, roughness: 0.3 });
+
+const STUD_GEO   = new THREE.CylinderGeometry(0.3, 0.3, 0.17, 16);
+const BASE_GEO   = new THREE.BoxGeometry(4, 0.4, 4);
+const HUB_GEO    = new THREE.CylinderGeometry(0.4, 0.4, 0.9, 20);
+const CAP_GEO    = new THREE.CylinderGeometry(0.5, 0.5, 0.4, 24);
+const FOOT_GEO   = new THREE.CylinderGeometry(0.34, 0.34, 0.5, 16);
+const COLLAR_GEO = new THREE.CylinderGeometry(0.27, 0.27, 0.35, 16);
+const NUB_GEO = (() => {
+  const g = new THREE.CylinderGeometry(0.17, 0.17, 0.3, 10);
+  g.rotateZ(Math.PI / 2);
+  g.translate(0.2, 0, 0);
+  return g;
+})();
+
+// Pièce plate épaisse (pétale, feuille) : le contour est extrudé, bords légèrement biseautés
+function extrudeFlat(shape, thick) {
+  const g = new THREE.ExtrudeGeometry(shape, {
+    depth: thick, bevelEnabled: true, bevelThickness: 0.04, bevelSize: 0.04, bevelSegments: 2, curveSegments: 20
+  });
+  g.rotateX(-Math.PI / 2);   // le contour passe à plat, l’épaisseur monte vers +Y
+  return g;
+}
+function halfDiscShape(R) {
+  const s = new THREE.Shape();
+  s.moveTo(0, -R);
+  s.absarc(0, 0, R, -Math.PI / 2, Math.PI / 2, false);
+  s.closePath();
+  return s;
+}
+function dropShape(L, W) {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.bezierCurveTo(L * 0.05, W * 0.9, L * 0.9, W * 1.1, L, 0);
+  s.bezierCurveTo(L * 0.9, -W * 1.1, L * 0.05, -W * 0.9, 0, 0);
+  return s;
+}
+function diamondShape(L, W) {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0); s.lineTo(L * 0.42, W); s.lineTo(L, 0); s.lineTo(L * 0.42, -W);
+  s.closePath();
+  return s;
+}
+function lensShape(L, W) {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.bezierCurveTo(L * 0.2, W * 1.1, L * 0.65, W * 0.9, L, 0);
+  s.bezierCurveTo(L * 0.65, -W * 0.9, L * 0.2, -W * 1.1, 0, 0);
+  return s;
+}
+function halfLeafShape(L, W) {
+  const s = new THREE.Shape();
+  s.moveTo(0, 0);
+  s.bezierCurveTo(L * 0.2, W * 1.2, L * 0.7, W * 0.9, L, 0);
+  s.closePath();
+  return s;
+}
+
+// La forme de chaque pièce dépend de son type dans l’inventaire
+const geoCache = {};
+function flatGeo(key, shapeFn, thick) {
+  if (!geoCache[key]) geoCache[key] = extrudeFlat(shapeFn(), thick);
+  return geoCache[key];
+}
+function petalLenFor(type) {
+  const t = norm(type);
+  if (t.includes("demi")) return 1.15;
+  if (t.includes("goutte") || t.includes("ovale")) return 2.4;
+  return 2.0;
+}
+function petalGeoFor(type) {
+  const t = norm(type);
+  if (t.includes("demi")) return flatGeo("petal-demi", () => halfDiscShape(1.15), 0.3);
+  if (t.includes("goutte") || t.includes("ovale")) return flatGeo("petal-goutte", () => dropShape(2.4, 0.75), 0.3);
+  return flatGeo("petal-std", () => dropShape(2.0, 0.8), 0.3);
+}
+function leafGeoFor(type) {
+  const t = norm(type);
+  if (t.includes("grande") || t.includes("losange")) return flatGeo("leaf-grande", () => diamondShape(4.2, 1.6), 0.28);
+  if (t.includes("demi") || t.includes("petite")) return flatGeo("leaf-petite", () => halfLeafShape(2.8, 1.3), 0.28);
+  return flatGeo("leaf-std", () => lensShape(3.4, 1.3), 0.28);
+}
+function stemInfo(type) {
+  const t = norm(type);
+  return {
+    curved: t.includes("courbe") || t.includes("crochet"),
+    thin: t.includes("fine") || t.includes("baguette"),
+    nubs: t.includes("tenon")
+  };
+}
+
+function rand(n) { const s = Math.sin(n * 12.9898) * 43758.5453; return s - Math.floor(s); }
+
+// Plaque marron 4x4 avec ses 16 tenons
+function makeBase() {
+  const g = new THREE.Group();
+  const plate = new THREE.Mesh(BASE_GEO, baseMat);
+  plate.position.y = 0.2;
+  g.add(plate);
+  for (const ix of [-1.5, -0.5, 0.5, 1.5]) {
+    for (const iz of [-1.5, -0.5, 0.5, 1.5]) {
+      const stud = new THREE.Mesh(STUD_GEO, baseMat);
+      stud.position.set(ix, 0.485, iz);
+      g.add(stud);
+    }
+  }
+  return g;
+}
+
+// Une fleur en pièces LEGO : pied, tige, feuilles avec leur clip, pétales clipsés autour d’un moyeu
+function makeFlower(r, petals, stemPiece, leaves, centre, seed) {
+  const g = new THREE.Group();
+  const stemName = stemPiece ? stemPiece.couleur : "Vert";
+  const stemMat = matFor(stemName);
+  const info = stemInfo(stemPiece ? stemPiece.type : "");
+  const H = info.thin ? 6.6 : 7.2;
+
+  const pts = info.curved
+    ? [V3(0, 0.4, 0), V3(0.15, 2.6, 0), V3(0.9, 4.8, 0.1), V3(0.7, H, 0)]
+    : [V3(0, 0.4, 0), V3(0, H / 2, 0), V3(0, H, 0)];
+  const curve = new THREE.CatmullRomCurve3(pts);
+
+  const foot = new THREE.Mesh(FOOT_GEO, stemMat);
+  foot.position.y = 0.25;
+  g.add(foot);
+  const tube = new THREE.TubeGeometry(curve, 32, info.thin ? 0.12 : 0.17, 12, false);
+  tube.userData.own = true;
+  g.add(new THREE.Mesh(tube, stemMat));
+
+  // Petits tenons sur les tiges « à tenons »
+  if (info.nubs) {
+    [0.38, 0.7, 0.86].forEach((t, j) => {
+      const pivot = new THREE.Group();
+      pivot.position.copy(curve.getPointAt(t));
+      pivot.rotation.y = -(seed * 6.28 + 1.5 + j * 2.1);
+      pivot.add(new THREE.Mesh(NUB_GEO, stemMat));
+      g.add(pivot);
+    });
+  }
+
+  // Feuilles : collier sur la tige + pièce plate inclinée vers le haut
+  leaves.forEach((piece, k) => {
+    const a = seed * 6.28 + k * Math.PI * 0.95;
+    const pivot = new THREE.Group();
+    pivot.position.copy(curve.getPointAt(0.22 + 0.32 * k));
+    pivot.rotation.y = -a;
+    pivot.add(new THREE.Mesh(COLLAR_GEO, matFor(piece.couleur)));
+    const leaf = new THREE.Mesh(leafGeoFor(piece.type), matFor(piece.couleur));
+    leaf.position.x = 0.25;
+    leaf.rotation.z = 0.35;
+    pivot.add(leaf);
+    g.add(pivot);
+  });
+
+  // Tête : moyeu au bout de la tige, pétales sur deux niveaux pour ne pas se traverser
+  const head = new THREE.Group();
+  head.position.copy(curve.getPoint(1));
+  const hub = new THREE.Mesh(HUB_GEO, stemMat);
+  hub.position.y = 0.35;
+  head.add(hub);
+
+  const n = petals.length;
+  petals.forEach((piece, i) => {
+    const a = r.spiral ? seed + i * 2.4 : (i / n) * Math.PI * 2 + seed;
+    const layer = i % 2;
+    const pivot = new THREE.Group();
+    pivot.position.y = layer * 0.36;
+    pivot.rotation.y = -a;
+    const petal = new THREE.Mesh(petalGeoFor(piece.type), matFor(piece.couleur));
+    petal.position.x = 0.2;
+    petal.rotation.z = typeof r.elev === "function" ? r.elev(i, n) : r.elev + (layer ? 0.05 : 0);
+    pivot.add(petal);
+    head.add(pivot);
+  });
+
+  if (centre) {
+    const cap = new THREE.Mesh(CAP_GEO, matFor(centre.couleur));
+    cap.position.y = 1.0;
+    head.add(cap);
+    const stud = new THREE.Mesh(STUD_GEO, matFor(centre.couleur));
+    stud.position.y = 1.285;
+    head.add(stud);
+  } else {
+    const stud = new THREE.Mesh(STUD_GEO, stemMat);
+    stud.position.y = 0.885;
+    head.add(stud);
+  }
+  g.add(head);
+  // Hauteur totale de la fleur (tenons) : sert à la mettre à la bonne taille dans le jardin
+  let top = centre ? 1.4 : 0.9;
+  petals.forEach((piece, i) => {
+    const layer = i % 2;
+    const e = typeof r.elev === "function" ? r.elev(i, n) : r.elev + (layer ? 0.05 : 0);
+    top = Math.max(top, layer * 0.36 + petalLenFor(piece.type) * Math.sin(e) + 0.34);
+  });
+  g.userData.height = head.position.y + top;
+  return g;
+}
+
+const target = new THREE.Vector3(0, 2.0, 0);
+let theta = 0.6, phi = 1.0, radius = 14;
+let lastFit = "";
+
+// ---------- Jardin ----------
+const GARDEN_CAP = 200;
+let gardenPlan = [];
+let prevMix = null;
+let animList = [];
+
+// Meilleur mélange réalisable avec le stock COMMUN : d'abord le plus de types différents,
+// puis le plus de fleurs au total, puis la répartition la plus équilibrée.
+function bestMix() {
+  const R = results, m = R.length;
+  const need = R.map(r => r.needs);
+  const caps = R.map(r => Math.min(r.possible, GARDEN_CAP));
+  const start = {
+    petale: total(currentPools.petale), tige: total(currentPools.tige),
+    feuille: total(currentPools.feuille), centre: total(currentPools.centre)
+  };
+  const fits = (i, rem) => {
+    let c = caps[i];
+    for (const k of Object.keys(rem)) if (need[i][k]) c = Math.min(c, Math.floor(rem[k] / need[i][k]));
+    return Math.max(c, 0);
+  };
+  const counts = new Array(m).fill(0);
+  let best = null, bestScore = null;
+  const consider = () => {
+    const distinct = counts.filter(x => x > 0).length;
+    const tot = counts.reduce((a, b) => a + b, 0);
+    const sq = counts.reduce((a, b) => a + b * b, 0);
+    const s = [distinct, tot, -sq];
+    const better = !bestScore || s[0] > bestScore[0] ||
+      (s[0] === bestScore[0] && (s[1] > bestScore[1] || (s[1] === bestScore[1] && s[2] > bestScore[2])));
+    if (better) { bestScore = s; best = counts.slice(); }
+  };
+  const rec = (i, rem) => {
+    if (i === m - 1) { counts[i] = fits(i, rem); consider(); return; }
+    const maxI = fits(i, rem);
+    for (let c = 0; c <= maxI; c++) {
+      counts[i] = c;
+      const next = { ...rem };
+      for (const k of Object.keys(next)) next[k] -= c * (need[i][k] || 0);
+      rec(i + 1, next);
+    }
+  };
+  let space = 1;
+  for (let i = 0; i < m - 1; i++) space *= caps[i] + 1;
+  if (space > 3e6) {
+    const rem = { ...start };
+    let progress = true;
+    while (progress) {
+      progress = false;
+      const order = counts.map((_, i) => i).sort((a, b) => counts[a] - counts[b]);
+      for (const i of order) {
+        if (counts[i] >= caps[i] || fits(i, rem) < 1) continue;
+        counts[i]++;
+        for (const k of Object.keys(rem)) rem[k] -= need[i][k] || 0;
+        progress = true;
+        break;
+      }
+    }
+    best = counts.slice();
+  } else {
+    rec(0, start);
+  }
+  let tot = best.reduce((a, b) => a + b, 0);
+  while (tot > GARDEN_CAP) { best[best.indexOf(Math.max(...best))]--; tot--; }
+  return R.map((res, i) => ({ res, n: best[i] })).filter(p => p.n > 0);
+}
+
+// Panneau en bois planté à l’entrée du jardin (nom + nombre de fleurs)
+const signCanvas = document.createElement("canvas");
+signCanvas.width = 768;
+signCanvas.height = 384;
+const signTex = new THREE.CanvasTexture(signCanvas);
+const gardenNameEl = document.getElementById("gardenName");
+let signInfo = { total: 0, parts: [] };
+
+function drawSign() {
+  const c = signCanvas.getContext("2d");
+  const W = signCanvas.width, H = signCanvas.height;
+  c.fillStyle = "#d9a867";
+  c.fillRect(0, 0, W, H);
+  c.strokeStyle = "rgba(120,72,30,0.25)";
+  c.lineWidth = 3;
+  for (let y = 24; y < H; y += 32) {
+    c.beginPath();
+    c.moveTo(0, y);
+    c.bezierCurveTo(W * 0.3, y - 6, W * 0.7, y + 6, W, y);
+    c.stroke();
+  }
+  c.strokeStyle = "#6b4423";
+  c.lineWidth = 16;
+  c.strokeRect(8, 8, W - 16, H - 16);
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+
+  const fit = (text, weight, size, min, maxW) => {
+    c.font = `${weight} ${size}px system-ui, Arial, sans-serif`;
+    while (c.measureText(text).width > maxW && size > min) {
+      size -= 2;
+      c.font = `${weight} ${size}px system-ui, Arial, sans-serif`;
+    }
+  };
+
+  const name = gardenNameEl.value.trim() || "Mon jardin";
+  c.fillStyle = "#3a2410";
+  fit(name, 700, 84, 30, W - 100);
+  c.fillText(name, W / 2, 105);
+
+  const t = signInfo.total;
+  c.fillStyle = "#1f6b2a";
+  c.font = "700 70px system-ui, Arial, sans-serif";
+  c.fillText(`${t} ${t > 1 ? "fleurs" : "fleur"}`, W / 2, 218);
+
+  const parts = signInfo.parts.map(p => `${p.n} ${p.name.toLowerCase()}${p.n > 1 ? "s" : ""}`).join(" · ");
+  if (parts) {
+    c.fillStyle = "#5a3a1a";
+    fit(parts, 500, 32, 18, W - 90);
+    c.fillText(parts, W / 2, 309);
+  }
+  signTex.needsUpdate = true;
+}
+
+const woodMat = new THREE.MeshStandardMaterial({ color: 0x8b5a2b, roughness: 0.7 });
+const faceMat = new THREE.MeshStandardMaterial({ map: signTex, roughness: 0.6, emissive: 0xffffff, emissiveMap: signTex, emissiveIntensity: 0 });
+const signGroup = new THREE.Group();
+{
+  const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.12), woodMat);
+  post.position.y = 1.3;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(3.4, 1.7, 0.16), [woodMat, woodMat, woodMat, woodMat, faceMat, faceMat]);
+  board.position.y = 2.9;
+  signGroup.add(post, board);
+  signGroup.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+}
+scene.add(signGroup);
+gardenNameEl.addEventListener("input", drawSign);
+
+// ---------- Massifs ronds, place centrale, fontaine, lampadaires, mode nuit ----------
+const PER_BED = 30, FLOWER_GAP = 4.8, BED_EDGE = 3.6;
+const CHAR_H = 1.6;                  // hauteur d'un petit personnage (unités de scène)
+const PLAZA_RS = 16;                 // rayon de la place centrale, en tenons
+const PLAZA_R = PLAZA_RS * U;        // même rayon en unités de scène
+const FY = 0.4 * U;                  // hauteur du dessus de la place
+const SIGN_A = 0.6;                  // direction du panneau (caméra de départ)
+
+const plazaMat = new THREE.MeshStandardMaterial({ color: 0xb9bec7, roughness: 0.3 });
+
+// Plaque ronde LEGO : disque + tenons sur une grille (une seule pièce instanciée)
+function makeRoundPlate(Rs, mat) {
+  const g = new THREE.Group();
+  const geo = new THREE.CylinderGeometry(Rs, Rs, 0.4, 72);
+  geo.userData.own = true;
+  const plate = new THREE.Mesh(geo, mat);
+  plate.position.y = 0.2;
+  g.add(plate);
+  const pts = [];
+  const lim = (Rs - 0.6) * (Rs - 0.6);
+  for (let ix = -Rs; ix < Rs; ix++) {
+    for (let iz = -Rs; iz < Rs; iz++) {
+      const x = ix + 0.5, z = iz + 0.5;
+      if (x * x + z * z <= lim) pts.push(x, z);
+    }
+  }
+  const studs = new THREE.InstancedMesh(STUD_GEO, mat, pts.length / 2);
+  const m = new THREE.Matrix4();
+  for (let i = 0; i < pts.length / 2; i++) {
+    m.setPosition(pts[2 * i], 0.485, pts[2 * i + 1]);
+    studs.setMatrixAt(i, m);
+  }
+  studs.instanceMatrix.needsUpdate = true;
+  studs.frustumCulled = false;
+  g.add(studs);
+  return g;
+}
+
+// ----- Plan du jardin : tailles de massifs, emplacements, remplissage -----
+const BED_GAP = 3.6;        // passage entre deux massifs (bord à bord, liseré compris) : les visiteurs peuvent en faire le tour
+const PLAZA_GAP = 1.8;      // passage entre la place centrale et un massif
+const FENCE_GAP = 3.8;      // passage entre un massif et la clôture (lampadaires compris)
+const PATH_CLEAR = 1.7;     // dégagement de chaque côté de l'axe de l'allée
+const RF_NOM = 28.5;        // rayon nominal de la clôture : elle ne grandit que si les massifs ne tiennent vraiment pas
+const FILL_TARGET = 0.48;   // part du terrain utilisable couverte par les massifs (on comble un peu, sans tout remplir)
+const STOCK_CAPS = [30, 19];     // capacités possibles des massifs du stock (30 d'abord, plus petits si ça ne tient pas)
+const TIER_CAPS = [30, 19, 7];   // toutes les capacités de massif (les petits servent à combler)
+
+function tierRs(cap) { return Math.ceil(FLOWER_GAP * (cap > 19 ? 3 : cap > 7 ? 2 : 1) + BED_EDGE); }   // rayon de la plaque (tenons)
+function tierR(cap) { return tierRs(cap) * U + 0.5; }                                                   // rayon avec le liseré de cailloux
+// Emplacements : 1 au centre, puis des couronnes de 6, 12 et 18 fleurs au plus
+function makeSlots(cap) {
+  const out = [[0, 0]];
+  let left = cap - 1;
+  [[1, 6], [2, 12], [3, 18]].forEach(([k, n]) => {
+    const m = Math.min(n, left);
+    if (m <= 0) return;
+    left -= m;
+    for (let i = 0; i < m; i++) {
+      const a = (i / m) * Math.PI * 2 + k * 0.5;
+      out.push([Math.round(Math.cos(a) * FLOWER_GAP * k), Math.round(Math.sin(a) * FLOWER_GAP * k)]);
+    }
+  });
+  return out;
+}
+const SLOTS = {};
+TIER_CAPS.forEach(c => { SLOTS[c] = makeSlots(c); });
+
+// Marge dont un massif de rayon R centré en (x, z) dépasse les distances minimales (négative = emplacement interdit)
+function bedSlack(x, z, R, placed, Rf) {
+  const r = Math.hypot(x, z);
+  let slack = Math.min(r - PLAZA_R - R - PLAZA_GAP, Rf - FENCE_GAP - r - R);
+  if (slack < 0) return slack;
+  const along = x * Math.cos(PHI_S) + z * Math.sin(PHI_S);
+  if (along > PLAZA_R - R && along < Rf + R) slack = Math.min(slack, Math.abs(-x * Math.sin(PHI_S) + z * Math.cos(PHI_S)) - R - PATH_CLEAR);
+  for (const o of placed) slack = Math.min(slack, Math.hypot(x - o.x, z - o.z) - R - o.R - BED_GAP);
+  return slack;
+}
+// Meilleur emplacement : près du portail d'un côté de l'allée (side = ±1), ou celui qui laisse le plus d'air autour (side = 0)
+function placeBed(placed, R, Rf, side) {
+  const rMin = PLAZA_R + R + PLAZA_GAP, rMax = Rf - FENCE_GAP - R;
+  if (rMax < rMin) return null;
+  const gx = Math.cos(PHI_S) * Rf, gz = Math.sin(PHI_S) * Rf;
+  let best = null, bestScore = -Infinity;
+  for (let r = rMin; r <= rMax + 1e-6; r += 1.0) {
+    const n = Math.max(12, Math.round((2 * Math.PI * r) / 1.2));
+    for (let k = 0; k < n; k++) {
+      const a = PHI_S + (k / n) * Math.PI * 2 + r * 0.37;
+      const x = Math.cos(a) * r, z = Math.sin(a) * r;
+      const slack = bedSlack(x, z, R, placed, Rf);
+      if (slack < 0) continue;
+      let score = slack;
+      if (side) {
+        if ((-x * Math.sin(PHI_S) + z * Math.cos(PHI_S)) * side <= 0) continue;
+        score = -Math.hypot(x - gx, z - gz);
+      }
+      if (score > bestScore) { bestScore = score; best = { x, z }; }
+    }
+  }
+  return best;
+}
+
+// Choisit le rayon de clôture, la taille des massifs du stock, puis comble le terrain avec des massifs plus petits
+function planGarden(N) {
+  if (N <= 0) return { Rf: RF_NOM, beds: [] };
+  for (let Rf = RF_NOM; Rf < 160; Rf += Rf < 44 ? 1.5 : 4) {
+    for (const cap of STOCK_CAPS) {
+      const R = tierR(cap), nStock = Math.ceil(N / cap);
+      const placed = [];
+      let ok = true;
+      for (let i = 0; i < nStock && ok; i++) {
+        let pos = placeBed(placed, R, Rf, i === 0 ? 1 : i === 1 ? -1 : 0);   // les deux premiers : de part et d'autre de l'allée, près du portail
+        if (!pos && i < 2) pos = placeBed(placed, R, Rf, 0);
+        if (pos) placed.push({ x: pos.x, z: pos.z, R, cap, Rs: tierRs(cap), stock: Math.min(cap, N - i * cap) });
+        else ok = false;
+      }
+      if (!ok) continue;
+      // On comble un peu le reste du terrain avec des massifs plus petits (vides au départ : ils se rempliront seuls)
+      const usable = Math.PI * ((Rf - FENCE_GAP) ** 2 - (PLAZA_R + PLAZA_GAP) ** 2) - 2 * PATH_CLEAR * (Rf - FENCE_GAP - PLAZA_R);
+      let area = placed.reduce((s, b) => s + Math.PI * b.R * b.R, 0);
+      const cycle = [19, 7, 19, 7, 30];
+      for (let e = 0; e < 40 && area < FILL_TARGET * usable; e++) {
+        const remaining = FILL_TARGET * usable - area;
+        const order = cycle.slice(e % cycle.length).concat(cycle.slice(0, e % cycle.length), [7]);
+        let added = false;
+        for (const c of order) {
+          const Rc = tierR(c);
+          if (c !== 7 && Math.PI * Rc * Rc > remaining * 1.25) continue;
+          const pos = placeBed(placed, Rc, Rf, 0);
+          if (pos) { placed.push({ x: pos.x, z: pos.z, R: Rc, cap: c, Rs: tierRs(c), stock: 0 }); area += Math.PI * Rc * Rc; added = true; break; }
+        }
+        if (!added) break;
+      }
+      return { Rf, beds: placed };
+    }
+  }
+  return { Rf: RF_NOM, beds: [] };
+}
+
+// ----- Décor -----
+let isNight = false;
+const stoneMat = new THREE.MeshStandardMaterial({ color: 0xc4c9d1, roughness: 0.3, side: THREE.DoubleSide });
+const lampMat = new THREE.MeshStandardMaterial({ color: 0x2c333d, roughness: 0.4, metalness: 0.3 });
+const glassMat = new THREE.MeshStandardMaterial({ color: 0xfff0c0, emissive: 0xffcf70, emissiveIntensity: 0.25, roughness: 0.2, transparent: true, opacity: 0.92 });
+const waterMat = new THREE.MeshStandardMaterial({ color: 0x3aa6e8, emissive: 0x1a6fb0, emissiveIntensity: 0.08, transparent: true, opacity: 0.82, roughness: 0.1, side: THREE.DoubleSide });
+const dropMat = new THREE.MeshStandardMaterial({ color: 0xcfeaff, emissive: 0x3a8cd0, emissiveIntensity: 0.15, roughness: 0.1 });
+
+function haloTexture() {
+  const c = document.createElement("canvas");
+  c.width = c.height = 128;
+  const x = c.getContext("2d");
+  const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+  g.addColorStop(0, "rgba(255,255,255,1)");
+  g.addColorStop(0.25, "rgba(255,255,255,0.45)");
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  x.fillStyle = g;
+  x.fillRect(0, 0, 128, 128);
+  return new THREE.CanvasTexture(c);
+}
+const haloMat = new THREE.SpriteMaterial({ map: haloTexture(), color: 0xffd9a0, blending: THREE.AdditiveBlending, transparent: true, depthWrite: false, fog: false });
+haloMat.visible = false;
+
+const LAMP_BASE_GEO = new THREE.CylinderGeometry(0.42, 0.5, 0.18, 20);
+const LAMP_POLE_GEO = new THREE.CylinderGeometry(0.07, 0.1, 3.0, 12);
+const LAMP_GLASS_GEO = new THREE.CylinderGeometry(0.34, 0.24, 0.62, 14);
+const LAMP_CAP_GEO = new THREE.ConeGeometry(0.46, 0.3, 14);
+const LAMP_HEAD_Y = 3.3;
+function makeLamp() {
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(LAMP_BASE_GEO, lampMat); base.position.y = 0.09;
+  const pole = new THREE.Mesh(LAMP_POLE_GEO, lampMat); pole.position.y = 1.68;
+  const glass = new THREE.Mesh(LAMP_GLASS_GEO, glassMat); glass.position.y = LAMP_HEAD_Y;
+  const cap = new THREE.Mesh(LAMP_CAP_GEO, lampMat); cap.position.y = 3.76;
+  const stud = new THREE.Mesh(STUD_GEO, lampMat); stud.scale.setScalar(U); stud.position.y = 3.95;
+  const halo = new THREE.Sprite(haloMat); halo.scale.set(3.4, 3.4, 1); halo.position.y = LAMP_HEAD_Y;
+  g.add(base, pole, glass, cap, stud, halo);
+  g.traverse(o => { if (o.isMesh) { o.castShadow = true; } });
+  return g;
+}
+
+// Place centrale grise + fontaine (bassin, piédestal, vasque, jets d’eau animés)
+const plaza = makeRoundPlate(PLAZA_RS, plazaMat);
+plaza.scale.setScalar(U);
+plaza.traverse(o => { if (o.isMesh) o.receiveShadow = true; });
+scene.add(plaza);
+
+const fountain = new THREE.Group();
+fountain.position.y = FY;
+const DROPS = 110;
+const dropVr = [];
+const drops = new THREE.InstancedMesh(new THREE.SphereGeometry(0.075, 8, 6), dropMat, DROPS);
+drops.frustumCulled = false;
+{
+  const lathe = pts => new THREE.LatheGeometry(pts.map(p => new THREE.Vector2(p[0], p[1])), 56);
+  const flat = (r, seg, y, mat) => {
+    const m = new THREE.Mesh(new THREE.CircleGeometry(r, seg), mat);
+    m.rotation.x = -Math.PI / 2;
+    m.position.y = y;
+    return m;
+  };
+  const basin = new THREE.Mesh(lathe([[0, 0], [3.5, 0], [3.5, 0.95], [3.2, 0.95], [3.2, 0.3], [0, 0.3]]), stoneMat);
+  const pedestal = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.7, 1.95, 24), stoneMat);
+  pedestal.position.y = 1.275;
+  const bowl = new THREE.Mesh(lathe([[0, 2.05], [1.6, 2.05], [1.6, 2.4], [1.3, 2.4], [1.3, 2.25], [0, 2.25]]), stoneMat);
+  const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.55, 12), stoneMat);
+  spout.position.y = 2.52;
+  fountain.add(basin, pedestal, bowl, spout, flat(3.2, 56, 0.72, waterMat), flat(1.3, 40, 2.36, waterMat));
+
+  // Tenons LEGO sur le rebord du bassin
+  const rim = new THREE.InstancedMesh(STUD_GEO, stoneMat, 28);
+  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(U, U, U);
+  for (let i = 0; i < 28; i++) {
+    const a = (i / 28) * Math.PI * 2;
+    m.compose(new THREE.Vector3(Math.cos(a) * 3.35, 0.99, Math.sin(a) * 3.35), q, sc);
+    rim.setMatrixAt(i, m);
+  }
+  rim.instanceMatrix.needsUpdate = true;
+  rim.frustumCulled = false;
+  fountain.add(rim, drops);
+  for (let i = 0; i < DROPS; i++) {
+    const f = (i * 0.37) % 1;
+    dropVr.push(i % 2 === 0 ? 0.4 + 0.7 * f : 0.8 + 0.7 * f);
+  }
+  fountain.traverse(o => { if (o.isMesh) { o.castShadow = o !== drops; o.receiveShadow = true; } });
+}
+scene.add(fountain);
+
+const dropDummy = new THREE.Object3D();
+function updateFountain(t) {
+  for (let i = 0; i < DROPS; i++) {
+    const A = i % 2 === 0;
+    const T = A ? 1.0 : 0.85;
+    const s = ((t / T + i * 0.61803) % 1) * T;
+    const a = i * 2.399;
+    // A : jet qui retombe dans la vasque · B : eau qui déborde de la vasque vers le bassin
+    const r = A ? dropVr[i] * s : 1.65 + dropVr[i] * s;
+    const y = A ? 2.8 + 3.4 * s - 3.84 * s * s : 2.4 + 0.3 * s - 2.595 * s * s;
+    dropDummy.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+    dropDummy.updateMatrix();
+    drops.setMatrixAt(i, dropDummy.matrix);
+  }
+  drops.instanceMatrix.needsUpdate = true;
+}
+
+// Six lampadaires autour de la fontaine
+const fountainHeads = [];
+for (let i = 0; i < 6; i++) {
+  const a = (i * Math.PI) / 3 + 0.3;
+  const lamp = makeLamp();
+  lamp.position.set(Math.cos(a) * 5.4, FY, Math.sin(a) * 5.4);
+  scene.add(lamp);
+  fountainHeads.push(new THREE.Vector3(lamp.position.x, FY + LAMP_HEAD_Y, lamp.position.z));
+}
+
+// Lumières réelles de la nuit : un petit lot fixe (bleue pour l’eau, chaudes pour les lampadaires)
+const fountainLight = new THREE.PointLight(0x4aa8ff, 1.1, 16, 1);
+fountainLight.position.set(0, FY + 1.6, 0);
+fountainLight.visible = false;
+scene.add(fountainLight);
+const lampLights = [];
+for (let i = 0; i < 7; i++) {
+  const l = new THREE.PointLight(0xffd9a0, 1.0, 24, 1);
+  l.visible = false;
+  scene.add(l);
+  lampLights.push(l);
+}
+let lampSpots = [];
+function refreshLampLights() {
+  lampLights.forEach((l, i) => {
+    const p = lampSpots[i];
+    if (p) l.position.copy(p);
+    l.visible = isNight && !!p;
+  });
+}
+function assignLampLights(positions) {
+  lampSpots = positions.slice(0, lampLights.length);
+  refreshLampLights();
+}
+
+// ----- Magasin de fleurs : boutique, vendeur et tableau des prix -----
+const SHOP_A = Math.PI + 0.3 + Math.PI / 6;   // entre deux lampadaires, côté opposé au panneau
+const SHOP_R = 7.2;
+const BOARD_A = SHOP_A + 0.46;
+const BOARD_R = 7.4;
+
+function fmtPrice(p) { return p.toFixed(2).replace(".", ",") + " €"; }
+function gardenValue() { return gardenPlan.reduce((s, p) => s + p.n * p.res.recipe.price, 0); }
+
+const pm = (hex, rough = 0.45) => new THREE.MeshStandardMaterial({ color: hex, roughness: rough });
+const brickMat = pm(0xb5322a), roofMat = pm(0x8c2a22), shopWood = pm(0x9b6a3a), shopWoodLight = pm(0xd2a066);
+const tanMat = pm(0xd9cba3), awnRed = pm(0xd8352a), awnWhite = pm(0xf6f3ea), bucketMat = pm(0x1fb8c8, 0.3);
+const skinMat = pm(0xffd21f, 0.35), denimMat = pm(0x2a5db0), shirtMat = pm(0x2f9e44), strawMat = pm(0xe0c068, 0.6);
+const blackMat = pm(0x151515, 0.5), stemGreen = pm(0x2f8f3a);
+
+function textTexture(w, h, draw) {
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  draw(c.getContext("2d"), w, h);
+  return new THREE.CanvasTexture(c);
+}
+const shopSignTex = textTexture(512, 144, (x, w, h) => {
+  x.fillStyle = "#f7ecd2";
+  x.fillRect(0, 0, w, h);
+  x.strokeStyle = "#2f8f3a";
+  x.lineWidth = 12;
+  x.strokeRect(6, 6, w - 12, h - 12);
+  x.fillStyle = "#2f8f3a";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.font = "700 78px system-ui, Arial, sans-serif";
+  x.fillText("FLEURS", w / 2, h / 2 + 4);
+});
+const shopSignMat = new THREE.MeshStandardMaterial({ map: shopSignTex, roughness: 0.6, emissive: 0xffffff, emissiveMap: shopSignTex, emissiveIntensity: 0 });
+
+// Tableau des prix (une ligne par recette, lu depuis RECIPES)
+const DOT = { "Tulipe": "#ff7eb6", "Marguerite": "#ffffff", "Pâquerette": "#ffc2de", "Rose": "#ff4fa0" };
+const priceTex = textTexture(520, 430, (x, w, h) => {
+  x.fillStyle = "#f7ecd2";
+  x.fillRect(0, 0, w, h);
+  x.strokeStyle = "#6b4423";
+  x.lineWidth = 14;
+  x.strokeRect(7, 7, w - 14, h - 14);
+  x.textBaseline = "middle";
+  x.textAlign = "center";
+  x.fillStyle = "#3a2410";
+  x.font = "700 52px system-ui, Arial, sans-serif";
+  x.fillText("Prix des fleurs", w / 2, 62);
+  x.fillStyle = "rgba(107,68,35,0.35)";
+  x.fillRect(40, 108, w - 80, 4);
+  const step = Math.min(78, 290 / RECIPES.length);
+  RECIPES.forEach((r, i) => {
+    const y = 140 + step * (i + 0.5);
+    x.fillStyle = DOT[r.name] || "#cccccc";
+    x.beginPath();
+    x.arc(64, y, 19, 0, Math.PI * 2);
+    x.fill();
+    x.strokeStyle = "#6b4423";
+    x.lineWidth = 3;
+    x.stroke();
+    x.fillStyle = "#3a2410";
+    x.textAlign = "left";
+    x.font = "600 40px system-ui, Arial, sans-serif";
+    x.fillText(r.name, 100, y);
+    x.textAlign = "right";
+    x.font = "700 40px system-ui, Arial, sans-serif";
+    x.fillText(fmtPrice(r.price), w - 44, y);
+  });
+});
+const priceMat = new THREE.MeshStandardMaterial({ map: priceTex, roughness: 0.6, emissive: 0xffffff, emissiveMap: priceTex, emissiveIntensity: 0 });
+
+// Seau de fleurs coupées
+const bloomMats = {};
+function makeBouquet(colors) {
+  const g = new THREE.Group();
+  const bucket = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.19, 0.32, 16), bucketMat);
+  bucket.position.y = 0.16;
+  g.add(bucket);
+  colors.forEach((hex, i) => {
+    const inner = new THREE.Group();
+    inner.position.y = 0.3;
+    inner.rotation.y = -(i / colors.length) * Math.PI * 2;
+    const tilt = new THREE.Group();
+    tilt.rotation.z = -0.35;
+    const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.6, 5), stemGreen);
+    stem.position.y = 0.3;
+    if (!bloomMats[hex]) bloomMats[hex] = pm(hex, 0.35);
+    const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), bloomMats[hex]);
+    bloom.position.y = 0.62;
+    bloom.scale.y = 0.6;
+    tilt.add(stem, bloom);
+    inner.add(tilt);
+    g.add(inner);
+  });
+  return g;
+}
+
+// La boutique : murs en briques, toit à tenons, auvent rayé, comptoir, étagères, enseigne
+const shop = new THREE.Group();
+let vendorArmR = null, vendorHead = null;
+let vendorWaveUntil = 0;
+{
+  const y0 = 0.14;
+  const box = (w, h, d, mat, x, y, z) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat);
+    m.position.set(x, y, z);
+    shop.add(m);
+    return m;
+  };
+  box(3.5, 0.14, 2.3, tanMat, 0, 0.07, 0.05);
+  box(3.3, 2.6, 0.2, brickMat, 0, y0 + 1.3, -0.95);
+  box(0.18, 2.6, 2.0, brickMat, -1.56, y0 + 1.3, 0.05);
+  box(0.18, 2.6, 2.0, brickMat, 1.56, y0 + 1.3, 0.05);
+  box(3.7, 0.2, 2.6, roofMat, 0, y0 + 2.7, 0.15);
+
+  // Tenons sur le toit
+  const roofTop = y0 + 2.8;
+  const xs = [-1.5, -1, -0.5, 0, 0.5, 1, 1.5], zs = [-0.9, -0.4, 0.1, 0.6, 1.1];
+  const roofStuds = new THREE.InstancedMesh(STUD_GEO, roofMat, xs.length * zs.length);
+  const m4 = new THREE.Matrix4(), q4 = new THREE.Quaternion(), s4 = new THREE.Vector3(0.6, 0.6, 0.6);
+  let n = 0;
+  xs.forEach(x => zs.forEach(z => {
+    m4.compose(new THREE.Vector3(x, roofTop + 0.05, z), q4, s4);
+    roofStuds.setMatrixAt(n++, m4);
+  }));
+  roofStuds.instanceMatrix.needsUpdate = true;
+  roofStuds.frustumCulled = false;
+  shop.add(roofStuds);
+
+  // Enseigne « FLEURS » posée sur le toit
+  const sign = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.6, 0.1), [roofMat, roofMat, roofMat, roofMat, shopSignMat, shopSignMat]);
+  sign.position.set(0, roofTop + 0.3, -0.3);
+  shop.add(sign);
+
+  // Auvent rayé rouge et blanc
+  for (let i = 0; i < 8; i++) {
+    const a = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.07, 1.0), i % 2 ? awnWhite : awnRed);
+    a.position.set(-1.61 + i * 0.46, y0 + 2.4, 1.25);
+    a.rotation.x = 0.4;
+    shop.add(a);
+  }
+
+  // Comptoir, caisse, seaux de fleurs
+  box(3.1, 0.95, 0.75, shopWood, 0, y0 + 0.475, 0.75);
+  box(3.25, 0.1, 0.9, shopWoodLight, 0, y0 + 1.0, 0.75);
+  const top = y0 + 1.05;
+  box(0.5, 0.3, 0.38, lampMat, 1.0, top + 0.15, 0.7);
+  const onCounter = [[-1.1, 0.75, [0xff7eb6, 0xffffff, 0xffc2de, 0xff4fa0, 0xffffff]], [-0.55, 0.75, [0xf7d427, 0xf08a3c, 0xf7d427, 0xffffff]]];
+  onCounter.forEach(([x, z, cols]) => { const b = makeBouquet(cols); b.position.set(x, top, z); shop.add(b); });
+  const onGround = [[-1.25, 1.55, [0xd8352a, 0xff4fa0, 0xd8352a, 0xff7eb6, 0xffffff]], [1.25, 1.55, [0xf7d427, 0xb5d334, 0xffffff, 0xf08a3c, 0xf7d427]]];
+  onGround.forEach(([x, z, cols]) => { const b = makeBouquet(cols); b.position.set(x, y0, z); shop.add(b); });
+
+  // Deux étagères avec des pots de plantes
+  [1.45, 2.05].forEach((h, si) => {
+    box(2.8, 0.07, 0.4, shopWoodLight, 0, y0 + h, -0.72);
+    const colors = [0xf08a3c, 0x1fb8c8, 0xf7d427, 0xff9ccb, 0xb5d334];
+    for (let i = 0; i < 5; i++) {
+      const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.2, 14), pm(colors[(i + si * 2) % 5], 0.4));
+      pot.position.set(-1.1 + i * 0.55, y0 + h + 0.135, -0.72);
+      const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.15, 10, 8), stemGreen);
+      leaf.position.set(pot.position.x, pot.position.y + 0.2, pot.position.z);
+      shop.add(pot, leaf);
+    }
+  });
+
+  // Ampoule qui s’allume la nuit
+  const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.12, 12, 10), glassMat);
+  bulb.position.set(0, y0 + 2.35, 0.2);
+  const bulbHalo = new THREE.Sprite(haloMat);
+  bulbHalo.scale.set(2.4, 2.4, 1);
+  bulbHalo.position.copy(bulb.position);
+  shop.add(bulb, bulbHalo);
+
+  // Le vendeur : un minifigurine au tablier vert et au chapeau de paille
+  const vendor = new THREE.Group();
+  vendor.position.set(0, y0, 0);
+  const part = (geo, mat, x, y, z, parent = vendor) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    parent.add(m);
+    return m;
+  };
+  part(new THREE.BoxGeometry(0.2, 0.5, 0.2), denimMat, -0.12, 0.25, 0);
+  part(new THREE.BoxGeometry(0.2, 0.5, 0.2), denimMat, 0.12, 0.25, 0);
+  part(new THREE.BoxGeometry(0.46, 0.1, 0.22), denimMat, 0, 0.55, 0);
+  part(new THREE.BoxGeometry(0.52, 0.58, 0.26), shirtMat, 0, 0.89, 0);
+  part(new THREE.BoxGeometry(0.4, 0.46, 0.02), awnWhite, 0, 0.86, 0.14);
+  const arm = (side) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.33, 1.1, 0);
+    part(new THREE.CylinderGeometry(0.075, 0.075, 0.5, 10), shirtMat, 0, -0.25, 0, pivot);
+    part(new THREE.SphereGeometry(0.085, 10, 8), skinMat, 0, -0.53, 0, pivot);
+    vendor.add(pivot);
+    return pivot;
+  };
+  arm(-1).rotation.z = -0.14;
+  vendorArmR = arm(1);
+  vendorHead = new THREE.Group();
+  vendorHead.position.set(0, 1.18, 0);
+  part(new THREE.CylinderGeometry(0.2, 0.2, 0.26, 24), skinMat, 0, 0.15, 0, vendorHead);
+  part(new THREE.SphereGeometry(0.026, 8, 6), blackMat, -0.07, 0.17, 0.185, vendorHead);
+  part(new THREE.SphereGeometry(0.026, 8, 6), blackMat, 0.07, 0.17, 0.185, vendorHead);
+  const smile = part(new THREE.TorusGeometry(0.07, 0.012, 6, 14, Math.PI), blackMat, 0, 0.1, 0.19, vendorHead);
+  smile.rotation.z = Math.PI;
+  part(new THREE.CylinderGeometry(0.34, 0.34, 0.03, 28), strawMat, 0, 0.3, 0, vendorHead);
+  part(new THREE.CylinderGeometry(0.18, 0.2, 0.16, 24), strawMat, 0, 0.395, 0, vendorHead);
+  part(new THREE.CylinderGeometry(0.205, 0.205, 0.04, 24), pm(0xff4fa0, 0.5), 0, 0.33, 0, vendorHead);
+  vendor.add(vendorHead);
+  shop.add(vendor);
+
+  shop.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+}
+shop.position.set(Math.cos(SHOP_A) * SHOP_R, FY, Math.sin(SHOP_A) * SHOP_R);
+shop.rotation.y = Math.atan2(-Math.cos(SHOP_A), -Math.sin(SHOP_A));   // la façade regarde la fontaine
+scene.add(shop);
+
+// Tableau des prix à côté du magasin
+const priceBoard = new THREE.Group();
+{
+  const postGeo = new THREE.BoxGeometry(0.14, 1.0, 0.1);
+  [-0.8, 0.8].forEach(x => {
+    const p = new THREE.Mesh(postGeo, shopWood);
+    p.position.set(x, 0.5, 0);
+    priceBoard.add(p);
+  });
+  const board = new THREE.Mesh(new THREE.BoxGeometry(2.3, 1.9, 0.12), [shopWood, shopWood, shopWood, shopWood, priceMat, shopWood]);
+  board.position.y = 1.85;
+  priceBoard.add(board);
+  priceBoard.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+}
+priceBoard.position.set(Math.cos(BOARD_A) * BOARD_R, FY, Math.sin(BOARD_A) * BOARD_R);
+priceBoard.rotation.y = Math.atan2(-Math.cos(BOARD_A), -Math.sin(BOARD_A));
+scene.add(priceBoard);
+
+// Le vendeur salue de temps en temps et tourne la tête
+function updateVendor(t) {
+  if (!vendorArmR) return;
+  const wave = (t % 7) < 2.2 || t < vendorWaveUntil;
+  vendorArmR.rotation.z = wave ? 2.4 + Math.sin(t * 7) * 0.3 : 0.14;
+  vendorHead.rotation.y = Math.sin(t * 0.7) * 0.3;
+}
+
+// ----- Clic sur une fleur : type et prix -----
+const raycaster = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let flowerList = [];
+let selectedFlower = null;
+const selRing = new THREE.Mesh(
+  new THREE.RingGeometry(5.4, 6.6, 48),
+  new THREE.MeshBasicMaterial({ color: 0x2563eb, side: THREE.DoubleSide, transparent: true, opacity: 0.95, depthWrite: false })
+);
+selRing.rotation.x = -Math.PI / 2;
+selRing.position.y = 0.8;
+
+function pickFlower(cx, cy) {
+  const rect = canvas.getBoundingClientRect();
+  ndc.set(((cx - rect.left) / rect.width) * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1);
+  raycaster.setFromCamera(ndc, camera);
+  const hits = raycaster.intersectObjects(flowerList, true);
+  let f = null;
+  if (hits.length) {
+    f = hits[0].object;
+    while (f && !(f.userData && f.userData.name)) f = f.parent;
+    if (f && !f.visible) f = null;
+  }
+  selectFlower(f);
+}
+
+function selectFlower(f) {
+  if (selectedFlower) selectedFlower.remove(selRing);
+  selectedFlower = f || null;
+  const card = document.getElementById("picked");
+  if (!f) { card.classList.add("hidden"); return; }
+  f.add(selRing);
+  const r = RECIPES.find(x => x.name === f.userData.name);
+  if (!r) { card.classList.add("hidden"); return; }
+  const part = signInfo.parts.find(p => p.name === r.name);
+  const count = part ? part.n : 0;
+  card.textContent = "";
+  const head = el("div", "picked-head");
+  const sw = el("span", "swatch big");
+  sw.style.background = "#" + colorFor(f.userData.color || "").toString(16).padStart(6, "0");
+  const close = el("button", "qbtn", "×");
+  close.setAttribute("aria-label", "Fermer");
+  close.addEventListener("click", () => selectFlower(null));
+  head.append(sw, el("strong", "", r.name), close);
+  const row = (k, v) => { const d = el("div", "picked-row"); d.append(el("span", "", k), el("b", "", v)); return d; };
+  const compo = `${r.petals} pétales · ${r.stems} tige · ${r.leaves} ${r.leaves > 1 ? "feuilles" : "feuille"}${r.centres ? " · " + r.centres + " centre" : ""}`;
+  card.append(head, row("Type", r.name), row("Prix", fmtPrice(r.price)), row("Composition", compo), row("Dans le jardin", `${count} (${fmtPrice(count * r.price)})`));
+  card.classList.remove("hidden");
+}
+
+// ----- Enclos, allée d'entrée, clients -----
+const PHI_S = Math.atan2(Math.cos(SIGN_A), Math.sin(SIGN_A));   // direction de l'entrée dans le plan du sol
+const PATH_OUT = 28;        // longueur de l'allée à l'extérieur de la clôture
+const GATE_W = 3.2;         // largeur du portail
+const MAX_CUSTOMERS = 40;
+const BUY_SHARE = 0.5;      // part des clients qui achètent une fleur
+let flowRate = 8;           // débit de clients par minute (curseur de la barre)
+const world = { Rf: 30, ready: false, grow: true, obst: [], beds: [], shopStand: { x: 0, z: 0 }, shopPos: { x: 0, z: 0 } };
+
+// Repère de l'entrée : u = vers l'extérieur le long de l'allée, v = sur le côté
+function entr(u, v) {
+  const c = Math.cos(PHI_S), s = Math.sin(PHI_S), r = world.Rf + u;
+  return { x: c * r - s * v, z: s * r + c * v };
+}
+
+const enclosure = new THREE.Group();
+scene.add(enclosure);
+const fenceMat = new THREE.MeshStandardMaterial({ color: 0xf2ead0, roughness: 0.35 });
+const pathMatA = new THREE.MeshStandardMaterial({ color: 0xd9cba3, roughness: 0.4 });
+const pathMatB = new THREE.MeshStandardMaterial({ color: 0xc9b98a, roughness: 0.4 });
+const PICKET_GEO = new THREE.BoxGeometry(0.2, 0.95, 0.07);
+const RAIL_GEO = new THREE.BoxGeometry(1.14, 0.09, 0.08);
+const POST_GEO = new THREE.BoxGeometry(0.22, 1.3, 0.22);
+const TILE_GEO = new THREE.BoxGeometry(2.4, 0.08, 1.15);
+const GATEPOST_GEO = new THREE.BoxGeometry(0.34, 2.1, 0.34);
+const LINTEL_GEO = new THREE.BoxGeometry(GATE_W + 0.6, 0.22, 0.3);
+
+// Clôture blanche à tenons autour du jardin, portail côté entrée, allée en dalles qui mène à la place
+function buildEnclosure(Rf) {
+  enclosure.traverse(o => { if (o.isInstancedMesh) o.dispose(); });
+  while (enclosure.children.length) enclosure.remove(enclosure.children[0]);
+  const TAU = Math.PI * 2;
+  const gateHalf = (GATE_W / 2 + 0.35) / Rf;
+  const angDiff = a => {
+    let d = (a - PHI_S) % TAU;
+    if (d < -Math.PI) d += TAU;
+    if (d > Math.PI) d -= TAU;
+    return Math.abs(d);
+  };
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion();
+  const yAxis = new THREE.Vector3(0, 1, 0), one = new THREE.Vector3(1, 1, 1);
+  const put = (mesh, i, x, y, z, rotY, sc) => {
+    q.setFromAxisAngle(yAxis, rotY);
+    m4.compose(new THREE.Vector3(x, y, z), q, sc || one);
+    mesh.setMatrixAt(i, m4);
+  };
+  const finish = mesh => { mesh.instanceMatrix.needsUpdate = true; mesh.frustumCulled = false; enclosure.add(mesh); };
+  const around = count => {
+    const out = [];
+    for (let i = 0; i < count; i++) { const a = (i / count) * TAU; if (angDiff(a) >= gateHalf) out.push(a); }
+    return out;
+  };
+
+  const pickA = around(Math.max(24, Math.floor((TAU * Rf) / 0.55)));
+  const pickets = new THREE.InstancedMesh(PICKET_GEO, fenceMat, pickA.length);
+  pickA.forEach((a, i) => put(pickets, i, Math.cos(a) * Rf, 0.475, Math.sin(a) * Rf, -a - Math.PI / 2));
+  finish(pickets);
+
+  const railA = around(Math.max(16, Math.ceil((TAU * Rf) / 1.1)));
+  const rails = new THREE.InstancedMesh(RAIL_GEO, fenceMat, railA.length * 2);
+  railA.forEach((a, i) => [0.32, 0.72].forEach((h, k) => put(rails, i * 2 + k, Math.cos(a) * Rf, h, Math.sin(a) * Rf, -a - Math.PI / 2)));
+  finish(rails);
+
+  const postA = around(Math.max(12, Math.round((TAU * Rf) / 2.2)));
+  const posts = new THREE.InstancedMesh(POST_GEO, fenceMat, postA.length);
+  const postStuds = new THREE.InstancedMesh(STUD_GEO, fenceMat, postA.length);
+  const half = new THREE.Vector3(0.5, 0.5, 0.5);
+  postA.forEach((a, i) => {
+    put(posts, i, Math.cos(a) * Rf, 0.65, Math.sin(a) * Rf, -a - Math.PI / 2);
+    put(postStuds, i, Math.cos(a) * Rf, 1.34, Math.sin(a) * Rf, 0, half);
+  });
+  finish(posts);
+  finish(postStuds);
+
+  // Portail en briques : deux piliers et un linteau à tenons
+  const sideOff = GATE_W / 2 + 0.17;
+  [sideOff, -sideOff].forEach(v => {
+    const p = entr(0, v);
+    const post = new THREE.Mesh(GATEPOST_GEO, brickMat);
+    post.position.set(p.x, 1.05, p.z);
+    post.castShadow = true;
+    const stud = new THREE.Mesh(STUD_GEO, brickMat);
+    stud.scale.setScalar(0.7);
+    stud.position.set(p.x, 2.16, p.z);
+    enclosure.add(post, stud);
+  });
+  const gc = entr(0, 0);
+  const lintel = new THREE.Mesh(LINTEL_GEO, brickMat);
+  lintel.position.set(gc.x, 2.2, gc.z);
+  lintel.rotation.y = -PHI_S - Math.PI / 2;
+  lintel.castShadow = true;
+  enclosure.add(lintel);
+  for (let k = -2; k <= 2; k++) {
+    const p = entr(0, k * 0.75);
+    const stud = new THREE.Mesh(STUD_GEO, brickMat);
+    stud.scale.setScalar(0.6);
+    stud.position.set(p.x, 2.36, p.z);
+    enclosure.add(stud);
+  }
+
+  // Allée de dalles, de la place centrale jusqu'au bout de l'allée
+  const rA = [], rB = [];
+  for (let r = PLAZA_R + 0.9, i = 0; r < Rf + PATH_OUT; r += 1.28, i++) (i % 2 ? rB : rA).push(r);
+  [[rA, pathMatA], [rB, pathMatB]].forEach(([list, mat]) => {
+    const tiles = new THREE.InstancedMesh(TILE_GEO, mat, list.length);
+    list.forEach((r, i) => put(tiles, i, Math.cos(PHI_S) * r, 0.04, Math.sin(PHI_S) * r, SIGN_A));
+    finish(tiles);
+  });
+
+  // Deux lampadaires qui encadrent l'allée devant la clôture
+  const heads = [];
+  [-1, 1].forEach(sd => {
+    const p = entr(9, sd * 2.2);
+    const lamp = makeLamp();
+    lamp.position.set(p.x, 0, p.z);
+    enclosure.add(lamp);
+    heads.push(new THREE.Vector3(p.x, LAMP_HEAD_Y, p.z));
+  });
+  return heads;
+}
+
+// Boutique à gauche de l'allée (façade tournée vers l'allée et vers l'extérieur), tableau des prix en amont, panneau en face
+function placeEntrance() {
+  const Ux = Math.cos(PHI_S), Uz = Math.sin(PHI_S), Vx = -Math.sin(PHI_S), Vz = Math.cos(PHI_S);
+  const a = (40 * Math.PI) / 180;
+  const fx = Ux * Math.sin(a) + Vx * Math.cos(a), fz = Uz * Math.sin(a) + Vz * Math.cos(a);
+  const sp = entr(3.0, -3.2);
+  shop.position.set(sp.x, 0, sp.z);
+  shop.rotation.y = Math.atan2(fx, fz);
+  world.shopPos = { x: sp.x, z: sp.z };
+  world.shopStand = { x: sp.x + fx * 2.5, z: sp.z + fz * 2.5 };
+  const bp = entr(6.4, -2.7);
+  priceBoard.position.set(bp.x, 0, bp.z);
+  priceBoard.rotation.y = SIGN_A;
+  const sg = entr(4.0, 3.3);
+  signGroup.position.set(sg.x, 0, sg.z);
+  signGroup.rotation.y = SIGN_A;
+  signGroup.scale.setScalar(1.15);
+}
+
+// Obstacles fixes pour les clients (cercles : x, z, rayon dur, marge d'évitement)
+function fixedObstacles(gateHeads) {
+  const out = [{ x: 0, z: 0, r: 3.6, zone: 1.2, fountain: true }];
+  fountainHeads.forEach(h => out.push({ x: h.x, z: h.z, r: 0.5, zone: 0.6 }));
+  gateHeads.forEach(h => out.push({ x: h.x, z: h.z, r: 0.5, zone: 0.6 }));
+  out.push({ x: shop.position.x, z: shop.position.z, r: 1.6, zone: 0.3 });
+  out.push({ x: priceBoard.position.x, z: priceBoard.position.z, r: 1.3, zone: 0.4 });
+  out.push({ x: signGroup.position.x, z: signGroup.position.z, r: 1.0, zone: 0.4 });
+  [GATE_W / 2 + 0.17, -(GATE_W / 2 + 0.17)].forEach(v => { const p = entr(0, v); out.push({ x: p.x, z: p.z, r: 0.35, zone: 0.4 }); });
+  return out;
+}
+
+// ----- Clients -----
+const customers = [];
+const customersGroup = new THREE.Group();
+scene.add(customersGroup);
+const sales = { count: 0, revenue: 0 };
+let crowdClock = 0;
+let crowdLast = performance.now() / 1000;
+
+const SHIRTS = [0xd8352a, 0x2a7de1, 0xf08a3c, 0x8e44ad, 0x1fb8c8, 0xf7d427, 0xe84393, 0x2f9e44];
+const PANTS = [0x2a3b5a, 0x3b3b3b, 0x5a3a22, 0x2a5db0];
+const HAIRS = [0x3a2410, 0x151515, 0xe0b050, 0x8c4a1c];
+const figMats = {};
+const fm = hex => figMats[hex] || (figMats[hex] = pm(hex, 0.4));
+const LEG_GEO = new THREE.BoxGeometry(0.2, 0.5, 0.2);
+const HIPS_GEO = new THREE.BoxGeometry(0.46, 0.1, 0.22);
+const TORSO_GEO = new THREE.BoxGeometry(0.52, 0.58, 0.26);
+const ARM_GEO = new THREE.CylinderGeometry(0.075, 0.075, 0.5, 10);
+const HAND_GEO = new THREE.SphereGeometry(0.085, 10, 8);
+const HEAD_GEO = new THREE.CylinderGeometry(0.2, 0.2, 0.26, 20);
+const EYE_GEO = new THREE.SphereGeometry(0.026, 8, 6);
+const SMILE_GEO = new THREE.TorusGeometry(0.07, 0.012, 6, 14, Math.PI);
+const HAIR_GEO = new THREE.SphereGeometry(0.215, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+
+// ----- Têtes variées : teint, coiffure, chapeau, yeux, bouche, lunettes, barbe… -----
+const SKINS = [0xffd21f, 0xffd21f, 0xf4c9a0, 0xe0a678, 0xc68642, 0x8d5524, 0xffdbb4];
+const HAIRS2 = HAIRS.concat([0xb0b0b0, 0xd8352a, 0xf2e6c8]);
+const HAT_COLS = [0xd8352a, 0x2a7de1, 0x2f9e44, 0x151515, 0xf7d427, 0x8e44ad, 0xffffff];
+const HCAP_GEO = new THREE.SphereGeometry(0.225, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+const VISOR_GEO = new THREE.BoxGeometry(0.26, 0.025, 0.16);
+const BEANIE_GEO = new THREE.SphereGeometry(0.235, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+const POM_GEO = new THREE.SphereGeometry(0.06, 8, 6);
+const TOP_CROWN_GEO = new THREE.CylinderGeometry(0.14, 0.14, 0.24, 18);
+const TOP_BRIM_GEO = new THREE.CylinderGeometry(0.25, 0.25, 0.025, 20);
+const BAND_GEO = new THREE.CylinderGeometry(0.145, 0.145, 0.04, 18);
+const STRAW_BRIM_GEO = new THREE.CylinderGeometry(0.34, 0.34, 0.03, 24);
+const STRAW_CROWN_GEO = new THREE.CylinderGeometry(0.18, 0.2, 0.16, 20);
+const BUN_GEO = new THREE.SphereGeometry(0.1, 10, 8);
+const CURL_GEO = new THREE.SphereGeometry(0.075, 8, 6);
+const LONG_GEO = new THREE.BoxGeometry(0.42, 0.36, 0.07);
+const SIDE_GEO = new THREE.BoxGeometry(0.06, 0.2, 0.22);
+const MOHAWK_GEO = new THREE.BoxGeometry(0.05, 0.16, 0.3);
+const RING_EYE_GEO = new THREE.TorusGeometry(0.06, 0.01, 6, 16);
+const SUNG_GEO = new THREE.BoxGeometry(0.1, 0.055, 0.02);
+const BRIDGE_GEO = new THREE.BoxGeometry(0.05, 0.012, 0.012);
+const BROW_GEO = new THREE.BoxGeometry(0.075, 0.016, 0.016);
+const HAPPY_EYE_GEO = new THREE.TorusGeometry(0.03, 0.008, 6, 10, Math.PI);
+const GRIN_GEO = new THREE.TorusGeometry(0.095, 0.014, 6, 16, Math.PI);
+const FLAT_MOUTH_GEO = new THREE.BoxGeometry(0.1, 0.016, 0.016);
+const O_MOUTH_GEO = new THREE.SphereGeometry(0.03, 8, 6);
+const MUSTACHE_GEO = new THREE.BoxGeometry(0.13, 0.03, 0.03);
+const NOSE_GEO = new THREE.SphereGeometry(0.025, 8, 6);
+const BEARD_GEO = new THREE.CylinderGeometry(0.208, 0.208, 0.075, 16, 1, false, -Math.PI * 0.62, Math.PI * 1.24);
+
+function randomLook() {
+  const r = Math.random;
+  const pick = list => list[Math.floor(r() * list.length)];
+  return {
+    skin: pick(SKINS), hair: pick(HAIRS2),
+    hairStyle: Math.floor(r() * 8),                        // courts, longs, queue, chignon, chauve, crête, bouclés, carré
+    eyes: pick([0, 0, 0, 1, 2, 3]),                        // points, rieurs, lunettes, lunettes de soleil
+    mouth: Math.floor(r() * 5),                            // sourire, grand sourire, droite, surprise, en coin
+    hat: r() < 0.4 ? 1 + Math.floor(r() * 4) : 0,          // casquette, bonnet, haut-de-forme, paille
+    hatHex: pick(HAT_COLS),
+    brows: r() < 0.6, nose: r() < 0.5, mustache: r() < 0.15, beard: r() < 0.12
+  };
+}
+
+function makeHead(look) {
+  const head = new THREE.Group();
+  head.position.set(0, 1.18, 0);
+  const skin = fm(look.skin), hair = fm(look.hair), hat = fm(look.hatHex || 0xd8352a);
+  const add = (geo, mat, x, y, z) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    head.add(m);
+    return m;
+  };
+  add(HEAD_GEO, skin, 0, 0.15, 0);
+
+  // Yeux
+  if (look.eyes === 1) [-1, 1].forEach(s => add(HAPPY_EYE_GEO, blackMat, s * 0.07, 0.165, 0.188));
+  else if (look.eyes === 2) {
+    [-1, 1].forEach(s => { add(EYE_GEO, blackMat, s * 0.075, 0.17, 0.186); add(RING_EYE_GEO, lampMat, s * 0.075, 0.17, 0.193); });
+    add(BRIDGE_GEO, lampMat, 0, 0.175, 0.194);
+  } else if (look.eyes === 3) {
+    [-1, 1].forEach(s => add(SUNG_GEO, blackMat, s * 0.075, 0.17, 0.192));
+    add(BRIDGE_GEO, blackMat, 0, 0.18, 0.194);
+  } else [-1, 1].forEach(s => add(EYE_GEO, blackMat, s * 0.07, 0.17, 0.185));
+  if (look.brows) [-1, 1].forEach(s => { add(BROW_GEO, hair, s * 0.075, 0.225, 0.188).rotation.z = -s * 0.15; });
+  if (look.nose && !look.mustache) add(NOSE_GEO, skin, 0, 0.13, 0.2);
+
+  // Bouche, moustache, barbe
+  const mY = look.beard ? 0.125 : 0.1;
+  if (look.mouth === 1) add(GRIN_GEO, blackMat, 0, mY + 0.015, 0.19).rotation.z = Math.PI;
+  else if (look.mouth === 2) add(FLAT_MOUTH_GEO, blackMat, 0, mY, 0.192);
+  else if (look.mouth === 3) add(O_MOUTH_GEO, blackMat, 0, mY, 0.19).scale.set(1, 1.2, 0.5);
+  else if (look.mouth === 4) { const m = add(SMILE_GEO, blackMat, 0.03, mY, 0.19); m.rotation.z = Math.PI + 0.25; m.scale.set(0.7, 1, 1); }
+  else add(SMILE_GEO, blackMat, 0, mY, 0.19).rotation.z = Math.PI;
+  if (look.mustache) add(MUSTACHE_GEO, hair, 0, mY + 0.032, 0.198);
+  if (look.beard) add(BEARD_GEO, hair, 0, 0.06, 0);
+
+  // Coiffure
+  const style = look.hat && look.hairStyle === 5 ? 0 : look.hairStyle;
+  const dome = () => add(HAIR_GEO, hair, 0, 0.2, -0.01);
+  if (style === 0) dome();
+  else if (style === 1) { dome(); add(LONG_GEO, hair, 0, 0.1, -0.22); }
+  else if (style === 2) { dome(); add(BUN_GEO, hair, 0, 0.2, -0.25); add(BUN_GEO, hair, 0, 0.06, -0.3).scale.set(0.6, 1.4, 0.6); }
+  else if (style === 3) { dome(); add(BUN_GEO, hair, 0, 0.42, -0.04); }
+  else if (style === 5) add(MOHAWK_GEO, hair, 0, 0.34, 0);
+  else if (style === 6) {
+    for (let i = 0; i < 9; i++) { const a = (i / 9) * Math.PI * 2; add(CURL_GEO, hair, Math.cos(a) * 0.15, 0.27, Math.sin(a) * 0.15); }
+    for (let i = 0; i < 4; i++) { const a = (i / 4) * Math.PI * 2 + 0.4; add(CURL_GEO, hair, Math.cos(a) * 0.07, 0.34, Math.sin(a) * 0.07); }
+  } else if (style === 7) { dome(); [-1, 1].forEach(s => add(SIDE_GEO, hair, s * 0.2, 0.1, -0.02)); }
+  // style 4 : chauve
+
+  // Chapeaux
+  if (look.hat === 1) { add(HCAP_GEO, hat, 0, 0.2, -0.005); add(VISOR_GEO, hat, 0, 0.215, 0.3); }
+  else if (look.hat === 2) { add(BEANIE_GEO, hat, 0, 0.19, -0.005); add(POM_GEO, hat, 0, 0.43, 0); }
+  else if (look.hat === 3) { add(TOP_BRIM_GEO, blackMat, 0, 0.29, 0); add(TOP_CROWN_GEO, blackMat, 0, 0.41, 0); add(BAND_GEO, hat, 0, 0.33, 0); }
+  else if (look.hat === 4) { add(STRAW_BRIM_GEO, strawMat, 0, 0.3, 0); add(STRAW_CROWN_GEO, strawMat, 0, 0.395, 0); }
+  return head;
+}
+
+function makeMinifig(shirtHex, pantsHex, look) {
+  const g = new THREE.Group();
+  g.rotation.order = "YXZ";
+  const mk = (geo, mat, x, y, z, parent) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.position.set(x, y, z);
+    (parent || g).add(m);
+    return m;
+  };
+  const leg = side => {
+    const p = new THREE.Group();
+    p.position.set(side * 0.12, 0.5, 0);
+    mk(LEG_GEO, fm(pantsHex), 0, -0.25, 0, p);
+    g.add(p);
+    return p;
+  };
+  const legL = leg(-1), legR = leg(1);
+  mk(HIPS_GEO, fm(pantsHex), 0, 0.55, 0);
+  mk(TORSO_GEO, fm(shirtHex), 0, 0.89, 0);
+  const arm = side => {
+    const p = new THREE.Group();
+    p.position.set(side * 0.33, 1.1, 0);
+    mk(ARM_GEO, fm(shirtHex), 0, -0.25, 0, p);
+    mk(HAND_GEO, fm(look.skin), 0, -0.53, 0, p);
+    g.add(p);
+    return p;
+  };
+  const armL = arm(-1), armR = arm(1);
+  const head = makeHead(look);
+  g.add(head);
+  g.traverse(o => { if (o.isMesh) o.castShadow = true; });
+  return { group: g, legL, legR, armL, armR, head };
+}
+
+// Fleur tenue à la main après un achat
+function makeHandFlower(cssHex) {
+  const g = new THREE.Group();
+  const col = parseInt(String(cssHex).replace("#", ""), 16) || 0xff7eb6;
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.4, 5), stemGreen);
+  stem.position.y = -0.2;
+  if (!bloomMats[col]) bloomMats[col] = pm(col, 0.35);
+  const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.1, 10, 8), bloomMats[col]);
+  bloom.position.y = -0.43;
+  bloom.scale.y = 0.6;
+  g.add(stem, bloom);
+  g.position.y = -0.5;
+  return g;
+}
+
+function walkable(x, z, margin) {
+  if (Math.hypot(x, z) > world.Rf - 1.4) return false;
+  for (const o of world.obst) if (Math.hypot(x - o.x, z - o.z) < o.r + margin) return false;
+  return true;
+}
+// Point au hasard dans le jardin, jamais sur un massif de fleurs ni sur la fontaine
+function randomGardenPoint(from) {
+  // De préférence près de la position précédente : on flâne, on ne traverse pas tout le jardin
+  if (from) {
+    for (let i = 0; i < 25; i++) {
+      const a = Math.random() * Math.PI * 2, d = 4 + Math.random() * 10;
+      const x = from.x + Math.cos(a) * d, z = from.z + Math.sin(a) * d;
+      if (walkable(x, z, 1.0)) return { x, z };
+    }
+  }
+  for (let i = 0; i < 60; i++) {
+    const a = Math.random() * Math.PI * 2, r = Math.sqrt(Math.random()) * (world.Rf - 1.6);
+    const x = Math.cos(a) * r, z = Math.sin(a) * r;
+    if (walkable(x, z, 1.0)) return { x, z };
+  }
+  return entr(-3.5, 0);
+}
+
+// Les massifs attirent les clients : ils s'en approchent, tournent autour et s'arrêtent pour admirer les fleurs
+function bedVisitTasks(from) {
+  const beds = world.beds || [];
+  const T = [];
+  if (!beds.length) return T;
+  const visits = 1 + Math.floor(Math.random() * Math.min(3, beds.length));
+  const done = new Set();
+  let pos = from;
+  for (let v = 0; v < visits; v++) {
+    const order = beds
+      .map((b, i) => ({ b, i, d: Math.hypot(b.x - pos.x, b.z - pos.z) }))
+      .filter(o => !done.has(o.i))
+      .sort((a, b) => a.d - b.d);
+    if (!order.length) break;
+    const b = order[Math.floor(Math.random() * Math.min(3, order.length))];
+    done.add(b.i);
+    const bed = b.b;
+    const R = bed.r + 1.5 + Math.random() * 0.8;                       // distance à laquelle on tourne autour
+    const a0 = Math.atan2(pos.z - bed.z, pos.x - bed.x);               // on commence côté arrivée
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const n = Math.ceil((Math.PI * (0.9 + Math.random() * 1.1)) / 0.3);   // 160° à 360° de tour
+    const gap = 4 + Math.floor(Math.random() * 3);
+    let skipped = 0, placed = 0, admired = false;
+    const admire = () => {
+      T.push({ k: "wait", d: 2 + Math.random() * 2.5, face: { x: bed.x, z: bed.z }, admire: true, inside: true });
+      admired = true;
+    };
+    for (let k = 0; k <= n; k++) {
+      const a = a0 + dir * k * 0.3;
+      const p = { x: bed.x + Math.cos(a) * R, z: bed.z + Math.sin(a) * R };
+      if (!walkable(p.x, p.z, 0.4)) { skipped++; if (skipped > 2 && placed) break; continue; }
+      skipped = 0;
+      T.push({ k: "go", p, inside: true, slow: true });
+      placed++;
+      pos = p;
+      if (k === n || (k > 0 && k % gap === 0) || (k === 0 && Math.random() < 0.6)) admire();
+    }
+    if (placed && !admired) admire();
+  }
+  return T;
+}
+
+// Bulle « $ » au-dessus du magasin
+const pops = [];
+for (let i = 0; i < 6; i++) {
+  const cv = document.createElement("canvas");
+  cv.width = 160;
+  cv.height = 200;
+  const tex = new THREE.CanvasTexture(cv);
+  const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false });
+  const sp = new THREE.Sprite(mat);
+  sp.scale.set(1.3, 1.6, 1);
+  sp.renderOrder = 20;
+  sp.visible = false;
+  scene.add(sp);
+  pops.push({ sp, cv, tex, mat, t0: -1 });
+}
+function spawnPop(price) {
+  const p = pops.find(q => q.t0 < 0) || pops[0];
+  const x = p.cv.getContext("2d");
+  x.clearRect(0, 0, 160, 200);
+  const g = x.createRadialGradient(80, 70, 8, 80, 80, 66);
+  g.addColorStop(0, "#5fd068");
+  g.addColorStop(1, "#1f8f33");
+  x.beginPath();
+  x.arc(80, 80, 66, 0, Math.PI * 2);
+  x.fillStyle = g;
+  x.fill();
+  x.lineWidth = 6;
+  x.strokeStyle = "#ffffff";
+  x.stroke();
+  x.fillStyle = "#ffffff";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.font = "700 92px system-ui, Arial, sans-serif";
+  x.fillText("$", 80, 86);
+  x.fillStyle = "rgba(0,0,0,0.62)";
+  x.fillRect(14, 156, 132, 34);
+  x.fillStyle = "#ffffff";
+  x.font = "700 24px system-ui, Arial, sans-serif";
+  x.fillText("+" + fmtPrice(price), 80, 174);
+  p.tex.needsUpdate = true;
+  p.t0 = performance.now() / 1000;
+  p.sp.visible = true;
+}
+function updatePops(now) {
+  for (const p of pops) {
+    if (p.t0 < 0) continue;
+    const age = now - p.t0;
+    if (age > 1.8) { p.t0 = -1; p.sp.visible = false; continue; }
+    const k = age / 1.8;
+    const s = 1 + 0.25 * Math.sin(Math.min(k * 3, 1) * Math.PI);
+    p.sp.position.set(shop.position.x, 4.6 + age * 0.9, shop.position.z);
+    p.sp.scale.set(1.3 * s, 1.6 * s, 1);
+    p.mat.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+  }
+}
+
+const salesEl = document.getElementById("salesInfo");
+function updateSales() { salesEl.textContent = `Ventes : ${sales.count} · ${fmtPrice(sales.revenue)}`; }
+
+// Le client paie : bulle « $ », le vendeur salue, une fleur apparaît dans sa main
+function sellTo(c) {
+  const open = gardenPlan.filter(p => p.n > 0);
+  if (!open.length) return;
+  const pick = open[Math.floor(Math.random() * open.length)].res.recipe;
+  sales.count++;
+  sales.revenue += pick.price;
+  updateSales();
+  spawnPop(pick.price);
+  vendorWaveUntil = performance.now() / 1000 + 1.8;
+  if (c.flowerMesh) c.m.armR.remove(c.flowerMesh);
+  c.flowerMesh = makeHandFlower(DOT[pick.name] || "#ff7eb6");
+  c.flowerType = pick.name;
+  c.m.armR.add(c.flowerMesh);
+  c.carrying = true;
+}
+
+function spawnCustomer() {
+  const pickOf = list => list[Math.floor(Math.random() * list.length)];
+  const fig = makeMinifig(pickOf(SHIRTS), pickOf(PANTS), randomLook());
+  const lat = (Math.random() - 0.5) * 0.9;
+  const p0 = entr(PATH_OUT, lat);
+  const c = {
+    m: fig, x: p0.x, z: p0.z, heading: Math.atan2(-Math.cos(PHI_S), -Math.sin(PHI_S)),
+    speed: 1.4 + Math.random() * 0.6, phase: Math.random() * 6, wait: 0,
+    tasks: [], inside: false, carrying: false, flowerMesh: null, bestD: Infinity, stuckT: 0
+  };
+  const buys = Math.random() < BUY_SHARE && gardenPlan.length > 0;
+  // Quelques passants arrivent déjà avec une fleur à planter
+  const gardener = !buys && gardenPlan.length > 0 && Math.random() < GARDENER_SHARE;
+  if (gardener) {
+    const gr = gardenPlan[Math.floor(Math.random() * gardenPlan.length)].res.recipe;
+    c.flowerType = gr.name;
+    c.flowerMesh = makeHandFlower(DOT[gr.name] || "#ff7eb6");
+    fig.armR.add(c.flowerMesh);
+    c.carrying = true;
+  }
+  const T = c.tasks;
+  T.push({ k: "go", p: entr(6, lat) });
+  if (buys) {
+    T.push({ k: "go", p: { x: world.shopStand.x + (Math.random() - 0.5) * 0.4, z: world.shopStand.z + (Math.random() - 0.5) * 0.4 } });
+    T.push({ k: "wait", d: 2.0, face: world.shopPos, act: sellTo });
+  }
+  T.push({ k: "go", p: entr(1.2, lat * 0.5) });
+  T.push({ k: "go", p: entr(-3.5, lat * 0.5), inside: true });
+  const visit = bedVisitTasks(entr(-3.5, lat * 0.5));
+  if (visit.length) visit.forEach(t => T.push(t));
+  else {
+    // Pas de massif (aucune fleur possible) : simple balade dans le jardin
+    const n = 3 + Math.floor(Math.random() * 3);
+    let last = entr(-3.5, lat * 0.5);
+    for (let i = 0; i < n; i++) {
+      last = randomGardenPoint(last);
+      T.push({ k: "go", p: last, inside: true });
+      T.push({ k: "wait", d: 0.6 + Math.random() * 2.2, inside: true });
+    }
+  }
+  if (Math.random() < WISH_SHARE) wishTasks().forEach(t => T.push(t));
+  if ((buys && Math.random() < 0.8) || gardener) T.push({ k: "plant" });
+  T.push({ k: "go", p: entr(-3.5, 0), inside: true });
+  T.push({ k: "go", p: entr(1.2, lat * 0.5) });
+  T.push({ k: "go", p: entr(PATH_OUT, lat) });
+  fig.group.position.set(c.x, 0, c.z);
+  fig.group.rotation.y = c.heading;
+  customersGroup.add(fig.group);
+  customers.push(c);
+}
+
+function clearCustomers() {
+  while (customersGroup.children.length) customersGroup.remove(customersGroup.children[0]);
+  customers.length = 0;
+}
+
+const wrapA = a => {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+};
+
+// Fait avancer un client d'un pas ; renvoie false quand il est reparti
+function stepCustomer(c, dt, t) {
+  const task = c.tasks[0];
+  if (!task) return false;
+  c.inside = !!task.inside;
+  let moving = false;
+  let want = c.heading;
+  if (task.k === "plant") { expandPlant(c); return true; }
+  if (task.k === "go") {
+    const dx = task.p.x - c.x, dz = task.p.z - c.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 0.35) { c.tasks.shift(); c.bestD = Infinity; c.stuckT = 0; return true; }
+    let vx = dx / d, vz = dz / d;
+    // Évitement : on contourne les massifs, la fontaine, les lampadaires, la boutique
+    for (const o of world.obst) {
+      if ((o.bed && task.enter === o.idx) || (task.wish && o.fountain)) continue;   // un jardinier entre dans son massif, un passant s'approche du bassin
+      const ox = c.x - o.x, oz = c.z - o.z;
+      const od = Math.hypot(ox, oz);
+      const zn = o.zone === undefined ? 1.2 : o.zone;
+      const zone = o.r + zn;
+      if (od < zone && od > 1e-4) {
+        const k = (zone - od) / zn;
+        const s = (-oz * dx + ox * dz) >= 0 ? 1 : -1;
+        vx += (ox / od) * k * 1.4 + (-oz / od) * s * k * 1.6;
+        vz += (oz / od) * k * 1.4 + (ox / od) * s * k * 1.6;
+      }
+    }
+    for (const o2 of customers) {
+      if (o2 === c) continue;
+      const ox = c.x - o2.x, oz = c.z - o2.z, od = Math.hypot(ox, oz);
+      if (od < 0.9 && od > 1e-4) { const k = (0.9 - od) / 0.9; vx += (ox / od) * k * 1.2; vz += (oz / od) * k * 1.2; }
+    }
+    if (walk.on) {
+      const ox = c.x - walk.x, oz = c.z - walk.z, od = Math.hypot(ox, oz);
+      if (od < 1.3 && od > 1e-4) { const k = (1.3 - od) / 1.3; vx += (ox / od) * k * 1.6; vz += (oz / od) * k * 1.6; }
+    }
+    const vl = Math.hypot(vx, vz) || 1;
+    vx /= vl; vz /= vl;
+    const sp = c.speed * (task.slow ? 0.7 : 1);
+    c.x += vx * sp * dt;
+    c.z += vz * sp * dt;
+    // Contraintes dures : jamais sur un massif de fleurs, jamais à travers la clôture
+    for (const o of world.obst) {
+      if (o.bed && task.enter === o.idx) continue;
+      const ox = c.x - o.x, oz = c.z - o.z;
+      const od = Math.hypot(ox, oz), lim = o.r + 0.15;
+      if (od < lim) {
+        if (od > 1e-4) { c.x = o.x + (ox / od) * lim; c.z = o.z + (oz / od) * lim; }
+        else c.x = o.x + lim;
+      }
+    }
+    if (c.inside) {
+      const r = Math.hypot(c.x, c.z), lim = world.Rf - 0.9;
+      if (r > lim) { c.x *= lim / r; c.z *= lim / r; }
+    }
+    want = Math.atan2(vx, vz);
+    moving = true;
+    // Bloqué trop longtemps : on abandonne ce point de passage
+    if (d < c.bestD - 0.2) { c.bestD = d; c.stuckT = 0; } else c.stuckT += dt;
+    if (c.stuckT > 6) { c.tasks.shift(); c.bestD = Infinity; c.stuckT = 0; }
+  } else {
+    c.wait += dt;
+    if (task.onStart && !task.started) { task.started = true; task.onStart(c); }
+    if (task.face) want = Math.atan2(task.face.x - c.x, task.face.z - c.z);
+    if (task.away) want = Math.atan2(c.x - task.away.x, c.z - task.away.z);
+    if (task.act && !task.done && c.wait >= task.d * 0.5) { task.done = true; task.act(c); }
+    if (c.wait >= task.d) { if (task.end) task.end(c); c.wait = 0; c.tasks.shift(); }
+  }
+  c.heading += wrapA(want - c.heading) * Math.min(1, dt * 8);
+
+  // Animation : marche (jambes et bras en opposition) ou repos
+  const m = c.m;
+  if (moving) {
+    c.phase += dt * c.speed * 4.2;
+    const sw = Math.sin(c.phase);
+    m.legL.rotation.x = sw * 0.7;
+    m.legR.rotation.x = -sw * 0.7;
+    m.armL.rotation.x = -sw * 0.6;
+    m.armR.rotation.x = c.carrying ? -1.1 : sw * 0.6;
+  } else {
+    m.legL.rotation.x *= 0.85;
+    m.legR.rotation.x *= 0.85;
+    const pointing = task.admire && Math.sin(t * 0.7 + c.phase) > 0.1;
+    m.armL.rotation.x += ((pointing ? -1.45 : 0) - m.armL.rotation.x) * 0.15;
+    m.armR.rotation.x = c.carrying ? -1.1 : m.armR.rotation.x * 0.85;
+    if (task.happy) { m.armL.rotation.x = -2.6; m.armR.rotation.x = -2.6 + Math.sin(t * 12) * 0.2; }
+    if (task.angry) {
+      m.legL.rotation.x = Math.sin(t * 14) * 0.5;
+      m.legR.rotation.x = -Math.sin(t * 14) * 0.5;
+      m.armR.rotation.x = -2.2 + Math.sin(t * 18) * 0.15;
+      m.armL.rotation.x = 0.1;
+    }
+    if (task.plant) { m.armL.rotation.x = -1.3; m.armR.rotation.x = -1.3 + Math.sin(t * 6) * 0.2; }
+    if (task.wish) { const ph = c.wait / task.d; m.armR.rotation.x = ph > 0.35 && ph < 0.75 ? -2.3 : -0.5; }
+  }
+  if (moving) { m.head.rotation.y = 0; m.head.rotation.x = 0; }
+  else if (task.happy) { m.head.rotation.y = 0; m.head.rotation.x = -0.15; }
+  else if (task.angry) { m.head.rotation.y = 0; m.head.rotation.x = 0.12; }
+  else if (task.admire) {
+    m.head.rotation.y = Math.sin(t * 0.9 + c.phase) * 0.35;
+    m.head.rotation.x = Math.sin(t * 0.6 + c.phase) * 0.18 - 0.08;
+  } else { m.head.rotation.y = Math.sin(t * 1.3 + c.phase) * 0.3; m.head.rotation.x = 0; }
+  const gy = Math.hypot(c.x, c.z) < PLAZA_R ? FY : 0.05;
+  m.group.position.set(c.x + (task.angry ? Math.sin(t * 38) * 0.025 : 0), gy + (moving ? Math.abs(Math.sin(c.phase)) * 0.03 : 0) + (task.happy ? Math.abs(Math.sin(t * 7)) * 0.18 : 0), c.z);
+  m.group.rotation.y = c.heading;
+  m.group.rotation.x = !moving && task.plant ? 0.55 : 0;     // il se penche pour planter
+  return true;
+}
+
+function updateCrowd(dtIn) {
+  const now = performance.now() / 1000;
+  const dt = dtIn !== undefined ? dtIn : Math.min(0.05, now - crowdLast);
+  crowdLast = now;
+  crowdClock += dt;
+  if (world.ready && flowRate > 0 && customers.length < MAX_CUSTOMERS && Math.random() < (flowRate / 60) * dt) spawnCustomer();
+  for (let i = customers.length - 1; i >= 0; i--) {
+    if (!stepCustomer(customers[i], dt, crowdClock)) {
+      customersGroup.remove(customers[i].m.group);
+      customers.splice(i, 1);
+    }
+  }
+  updatePops(now);
+}
+
+const flowEl = document.getElementById("flowRate");
+const flowVal = document.getElementById("flowVal");
+flowEl.addEventListener("input", () => {
+  flowRate = parseInt(flowEl.value, 10) || 0;
+  flowVal.textContent = String(flowRate);
+});
+
+// ----- Mode visite : se promener à la première personne, cueillir des fleurs et les offrir -----
+const walk = { on: false, x: 0, z: 0, gy: 0.05, jy: 0, vy: 0, yaw: 0, pitch: 0, bob: 0, keys: {}, joy: { x: 0, y: 0 }, locked: false, last: 0 };
+const EYE = 1.45, WALK_SPEED = 3.2, RUN_SPEED = 6.0, PLAYER_R = 0.35, JUMP_V = 5.6, GRAVITY = 18;
+const FLOWER_REGROW = 25;        // secondes avant qu'une fleur cueillie repousse
+let held = null;                 // fleur en main : { name, color, pieces }
+let gifts = 0;
+const regrow = [];               // fleurs cueillies qui repoussent : { f, at }
+const heldGroup = new THREE.Group();
+heldGroup.position.set(0.42, -0.82, -0.95);
+heldGroup.rotation.set(0.18, 0.4, -0.2);
+heldGroup.visible = false;
+camera.add(heldGroup);
+scene.add(camera);
+
+const hudEl = document.getElementById("hud");
+const hudPrompt = document.getElementById("hudPrompt");
+const hudStatus = document.getElementById("hudStatus");
+const walkBtn = document.getElementById("walkBtn");
+
+// Hauteur du sol sous le joueur : place centrale, plaque d'un massif, ou allée / pelouse
+function groundAt(x, z) {
+  if (Math.hypot(x, z) < PLAZA_R) return FY;
+  for (const b of world.beds) if (Math.hypot(x - b.x, z - b.z) < (b.plate || b.r)) return 0.4 * U;
+  return 0.05;
+}
+
+// Déplacement avec collisions : fontaine, lampadaires, boutique, tableau, piliers du portail, clôture (sauf par le portail) et clients
+// Les massifs ne bloquent pas le joueur : on peut marcher sur la plaque pour approcher les fleurs.
+function resolveWalk(ox, oz, nx, nz) {
+  let x = nx, z = nz;
+  if (!world.ready) return [x, z];
+  for (const o of world.obst) {
+    if (o.bed) continue;
+    const dx = x - o.x, dz = z - o.z, d = Math.hypot(dx, dz), lim = o.r + PLAYER_R;
+    if (d < lim) { if (d > 1e-4) { x = o.x + (dx / d) * lim; z = o.z + (dz / d) * lim; } else x = o.x + lim; }
+  }
+  for (const c of customers) {
+    const dx = x - c.x, dz = z - c.z, d = Math.hypot(dx, dz), lim = 0.6;
+    if (d < lim && d > 1e-4) { x = c.x + (dx / d) * lim; z = c.z + (dz / d) * lim; }
+  }
+  const Rf = world.Rf, r = Math.hypot(x, z);
+  if (Math.abs(r - Rf) < 0.3 && r > 1e-4) {
+    const along = x * Math.cos(PHI_S) + z * Math.sin(PHI_S);
+    const lateral = -x * Math.sin(PHI_S) + z * Math.cos(PHI_S);
+    const inGate = along > 0 && Math.abs(lateral) < GATE_W / 2 - 0.1;
+    if (!inGate) {
+      const side = Math.hypot(ox, oz) < Rf ? -1 : 1;     // on reste du côté d'où l'on vient
+      const nr = Rf + side * 0.3;
+      x *= nr / r; z *= nr / r;
+    }
+  }
+  const lim = Rf + PATH_OUT + 4, rr = Math.hypot(x, z);
+  if (rr > lim) { x *= lim / rr; z *= lim / rr; }
+  return [x, z];
+}
+
+// Ce que le joueur vise : le client ou la fleur le plus proche du centre de l'écran
+function aim() {
+  const cp = Math.cos(walk.pitch);
+  const fx = -Math.sin(walk.yaw) * cp, fy = Math.sin(walk.pitch), fz = -Math.cos(walk.yaw) * cp;
+  const ex = walk.x, ey = walk.gy + EYE, ez = walk.z;
+  const test = (px, py, pz, reach, rad) => {
+    const dx = px - ex, dy = py - ey, dz = pz - ez;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > reach || d < 0.2) return null;
+    const dot = (dx * fx + dy * fy + dz * fz) / d;
+    const ang = Math.acos(Math.max(-1, Math.min(1, dot)));
+    return ang < Math.atan2(rad, d) ? ang : null;
+  };
+  let cust = null, flo = null;
+  for (const c of customers) {
+    const a = test(c.x, groundAt(c.x, c.z) + 0.9, c.z, 4.0, 0.75);
+    if (a !== null && (!cust || a < cust.a)) cust = { obj: c, a };
+  }
+  for (const f of flowerList) {
+    if (!f.visible || f.userData.wx === undefined) continue;
+    const a = test(f.userData.wx, 0.17 + (f.userData.h || 1.2) * 0.5, f.userData.wz, 4.5, 0.9);
+    if (a !== null && (!flo || a < flo.a)) flo = { obj: f, a };
+  }
+  const fountainT = test(0, FY + 1.2, 0, 9.0, 3.8);
+  return { cust, flo, fountain: fountainT !== null };
+}
+
+function updateStatus() {
+  hudStatus.textContent = `En main : ${held ? held.name : "rien"}  ·  Fleurs offertes : ${gifts} ❤${refusals ? "  ·  Refus : " + refusals + " 😠" : ""}${stats.playerCoins ? "  ·  Pièces : " + stats.playerCoins + " 🪙" : ""}`;
+}
+
+// La fleur tenue en main : un petit modèle de la vraie fleur cueillie
+function buildHeld() {
+  while (heldGroup.children.length) heldGroup.remove(heldGroup.children[0]);
+  if (!held) { heldGroup.visible = false; return; }
+  const r = RECIPES.find(x => x.name === held.name);
+  const p = held.pieces;
+  if (!r || !p) { heldGroup.visible = false; return; }
+  const mini = makeFlower(r, p.petals, p.stem, p.leaves, p.centre, 0.3);
+  mini.scale.setScalar(0.11);
+  heldGroup.add(mini);
+  heldGroup.visible = walk.on;
+}
+
+function pickFlowerFor(f) {
+  const r = RECIPES.find(x => x.name === f.userData.name);
+  if (!r) return;
+  f.visible = false;
+  regrow.push({ f, at: performance.now() / 1000 + FLOWER_REGROW });
+  held = { name: r.name, color: f.userData.color, pieces: f.userData.pieces };
+  buildHeld();
+  updateStatus();
+}
+
+// Cœurs au-dessus d'un client qui reçoit une fleur
+const hearts = [];
+{
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 96;
+  const x = cv.getContext("2d");
+  x.fillStyle = "#e11d48";
+  x.beginPath();
+  x.moveTo(48, 84);
+  x.bezierCurveTo(6, 54, 12, 14, 48, 34);
+  x.bezierCurveTo(84, 14, 90, 54, 48, 84);
+  x.fill();
+  x.lineWidth = 5;
+  x.strokeStyle = "#ffffff";
+  x.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  for (let i = 0; i < 8; i++) {
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(0.8, 0.8, 1);
+    sp.renderOrder = 20;
+    sp.visible = false;
+    scene.add(sp);
+    hearts.push({ sp, mat, t0: -1, x: 0, z: 0, ox: 0 });
+  }
+}
+function spawnHeart(x, z) {
+  for (let k = 0; k < 3; k++) {
+    const h = hearts.find(q => q.t0 < 0);
+    if (!h) return;
+    h.t0 = performance.now() / 1000 + k * 0.18;
+    h.x = x; h.z = z; h.ox = (k - 1) * 0.35;
+  }
+}
+
+// ----- Clients en colère : 1 chance sur 40 de refuser la fleur (sans conséquence) -----
+const ANGRY_CHANCE = 1 / 40;
+let refusals = 0;
+const angrySkin = pm(0xe05a3a, 0.4);
+const ANGRY_COVER_GEO = new THREE.CircleGeometry(0.09, 16);
+
+function setAngry(c, on) {
+  const head = c.m.head;
+  if (on) {
+    if (c.angry) return;
+    const base = head.children[0];
+    c.angry = { base, skin: base.material, parts: [] };
+    base.material = angrySkin;
+    const add = (geo, mat, x, y, z, rz) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      if (rz) m.rotation.z = rz;
+      head.add(m);
+      c.angry.parts.push(m);
+    };
+    add(ANGRY_COVER_GEO, angrySkin, 0, 0.1, 0.198);      // masque le sourire
+    add(SMILE_GEO, blackMat, 0, 0.082, 0.203);           // bouche tournée vers le bas
+    add(BROW_GEO, blackMat, -0.07, 0.235, 0.19, -0.5);   // sourcils froncés
+    add(BROW_GEO, blackMat, 0.07, 0.235, 0.19, 0.5);
+  } else if (c.angry) {
+    c.angry.base.material = c.angry.skin;
+    c.angry.parts.forEach(p => head.remove(p));
+    c.angry = null;
+  }
+}
+
+const angerSprites = [];
+{
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 96;
+  const x = cv.getContext("2d");
+  x.fillStyle = "#dc2626";
+  x.beginPath();
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2, r = i % 2 ? 26 : 46;
+    if (i) x.lineTo(48 + Math.cos(a) * r, 48 + Math.sin(a) * r); else x.moveTo(48 + Math.cos(a) * r, 48 + Math.sin(a) * r);
+  }
+  x.closePath();
+  x.fill();
+  x.lineWidth = 4;
+  x.strokeStyle = "#ffffff";
+  x.stroke();
+  x.fillStyle = "#ffffff";
+  x.font = "700 44px system-ui, Arial, sans-serif";
+  x.textAlign = "center";
+  x.textBaseline = "middle";
+  x.fillText("!", 48, 52);
+  const tex = new THREE.CanvasTexture(cv);
+  for (let i = 0; i < 3; i++) {
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false });
+    const sp = new THREE.Sprite(mat);
+    sp.scale.set(0.9, 0.9, 1);
+    sp.renderOrder = 20;
+    sp.visible = false;
+    scene.add(sp);
+    angerSprites.push({ sp, mat, t0: -1, c: null });
+  }
+}
+function spawnAnger(c) {
+  const a = angerSprites.find(q => q.t0 < 0);
+  if (!a) return;
+  a.t0 = performance.now() / 1000;
+  a.c = c;
+}
+
+const hudFlash = document.getElementById("hudFlash");
+let flashTimer = null;
+function flashHud(msg, kind) {
+  hudFlash.textContent = msg;
+  hudFlash.className = "hud-card" + (kind ? " " + kind : "");
+  hudFlash.classList.add("show");
+  clearTimeout(flashTimer);
+  flashTimer = setTimeout(() => hudFlash.classList.remove("show"), 3000);
+}
+
+// Il refuse : visage rouge, sourcils froncés, il tape du pied, brandit le poing et tourne le dos. Le joueur garde sa fleur.
+function refuseGift(c) {
+  refusals++;
+  c.wait = 0;
+  c.tasks.unshift({
+    k: "wait", d: 2.8, away: { x: walk.x, z: walk.z }, angry: true, inside: c.inside,
+    onStart: cc => setAngry(cc, true), end: cc => setAngry(cc, false)
+  });
+  spawnAnger(c);
+  flashHud("😠 Il est en colère et refuse ta fleur !");
+  updateStatus();
+}
+
+function giveTo(c, roll) {
+  if ((roll === undefined ? Math.random() : roll) < ANGRY_CHANCE) { refuseGift(c); return; }
+  const name = held.name;
+  if (c.flowerMesh) c.m.armR.remove(c.flowerMesh);
+  c.flowerMesh = makeHandFlower(DOT[name] || "#ff7eb6");
+  c.flowerType = name;
+  c.m.armR.add(c.flowerMesh);
+  c.carrying = true;
+  // Réaction : il s'arrête, se tourne vers le joueur, lève les bras et saute de joie
+  c.wait = 0;
+  c.tasks.unshift({ k: "wait", d: 2.4, face: { x: walk.x, z: walk.z }, happy: true, inside: c.inside });
+  // Souvent, il va planter la fleur reçue dans un massif (s'il est déjà dans le jardin)
+  if (world.grow && Math.hypot(c.x, c.z) < world.Rf - 1.0 && Math.random() < 0.7) c.tasks.splice(1, 0, { k: "plant" });
+  spawnHeart(c.x, c.z);
+  gifts++;
+  held = null;
+  buildHeld();
+  updateStatus();
+}
+
+function jump() {
+  if (walk.on && walk.jy === 0 && walk.vy === 0) walk.vy = JUMP_V;
+}
+
+function interact() {
+  if (!walk.on) return;
+  const t = aim();
+  if (held && t.cust) giveTo(t.cust.obj);
+  else if (!held && t.flo) pickFlowerFor(t.flo.obj);
+  else if (t.fountain) wishPlayer();
+}
+
+function updatePrompt() {
+  const t = aim();
+  let msg, go = false;
+  if (held && t.cust) { msg = "E : offrir la fleur à ce petit personnage"; go = true; }
+  else if (!held && t.flo) { const r = RECIPES.find(x => x.name === t.flo.obj.userData.name); msg = `E : cueillir une ${r ? r.name.toLowerCase() : "fleur"}${r ? " (" + fmtPrice(r.price) + ")" : ""}`; go = true; }
+  else if (held && t.flo) msg = "Tu as déjà une fleur en main : offre-la à quelqu’un";
+  else if (!held && t.cust) msg = "Cueille d’abord une fleur pour la lui offrir";
+  else if (t.fountain) { msg = "E ou F : jeter une pièce dans la fontaine (1 chance sur 100 de réaliser un vœu)"; go = true; }
+  else if (held) msg = "Approche-toi d’un petit personnage pour lui offrir ta fleur";
+  else msg = "Approche-toi d’une fleur pour la cueillir";
+  if (hudPrompt.textContent !== msg) hudPrompt.textContent = msg;
+  hudPrompt.classList.toggle("go", go);
+}
+
+// Fleurs qui repoussent, cœurs qui s'envolent (appelé à chaque image, mode visite ou non)
+function updateExtras(now) {
+  updateGrowth(now);
+  updateCoins(now);
+  updateRipples(now);
+  updateMegaJet(now);
+  updateLive();
+  for (let i = regrow.length - 1; i >= 0; i--) {
+    if (now >= regrow[i].at) { const f = regrow[i].f; regrow.splice(i, 1); f.visible = true; markNew(f); }
+  }
+  for (const a of angerSprites) {
+    if (a.t0 < 0) continue;
+    const age = now - a.t0;
+    if (age > 2.8 || !a.c) { a.t0 = -1; a.sp.visible = false; continue; }
+    a.sp.visible = true;
+    a.sp.position.set(a.c.x, 2.3 + Math.sin(age * 20) * 0.04, a.c.z);
+    const s = 0.9 * (1 + 0.15 * Math.sin(age * 14));
+    a.sp.scale.set(s, s, 1);
+    a.mat.opacity = age < 2.3 ? 1 : 1 - (age - 2.3) / 0.5;
+  }
+  for (const h of hearts) {
+    if (h.t0 < 0) continue;
+    const age = now - h.t0;
+    if (age < 0) { h.sp.visible = false; continue; }
+    if (age > 1.6) { h.t0 = -1; h.sp.visible = false; continue; }
+    const k = age / 1.6;
+    h.sp.visible = true;
+    h.sp.position.set(h.x + h.ox + Math.sin(age * 5) * 0.1, 2.3 + age * 0.9, h.z);
+    const s = 0.8 * (1 + 0.2 * Math.sin(Math.min(k * 4, 1) * Math.PI));
+    h.sp.scale.set(s, s, 1);
+    h.mat.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+  }
+}
+
+function updateWalk(dtIn) {
+  const now = performance.now() / 1000;
+  const dt = dtIn !== undefined ? dtIn : Math.min(0.05, now - walk.last);
+  walk.last = now;
+  const k = walk.keys;
+  let mx = walk.joy.x, mz = -walk.joy.y;
+  if (k.KeyW || k.ArrowUp) mz += 1;
+  if (k.KeyS || k.ArrowDown) mz -= 1;
+  if (k.KeyD || k.ArrowRight) mx += 1;
+  if (k.KeyA || k.ArrowLeft) mx -= 1;
+  const len = Math.hypot(mx, mz);
+  if (len > 1) { mx /= len; mz /= len; }
+  const speed = (k.ShiftLeft || k.ShiftRight) ? RUN_SPEED : WALK_SPEED;
+  const fx = -Math.sin(walk.yaw), fz = -Math.cos(walk.yaw);
+  const rx = Math.cos(walk.yaw), rz = -Math.sin(walk.yaw);
+  const dx = (fx * mz + rx * mx) * speed * dt, dz = (fz * mz + rz * mx) * speed * dt;
+  const moving = Math.hypot(dx, dz) > 1e-5;
+  if (moving) {
+    const [nx, nz] = resolveWalk(walk.x, walk.z, walk.x + dx, walk.z + dz);
+    walk.x = nx; walk.z = nz;
+    walk.bob += dt * speed * 2.2;
+  }
+  walk.gy += (groundAt(walk.x, walk.z) - walk.gy) * Math.min(1, dt * 12);
+  // Saut (touche Espace) : la gravité ramène le joueur au sol
+  if (walk.jy > 0 || walk.vy > 0) {
+    walk.vy -= GRAVITY * dt;
+    walk.jy += walk.vy * dt;
+    if (walk.jy <= 0) { walk.jy = 0; walk.vy = 0; }
+  }
+  const bobY = moving && walk.jy === 0 ? Math.sin(walk.bob) * 0.04 : 0;
+  camera.position.set(walk.x, walk.gy + walk.jy + EYE + bobY, walk.z);
+  camera.rotation.set(walk.pitch, walk.yaw, 0);
+  if (held) heldGroup.rotation.z = -0.2 + Math.sin(walk.bob * 0.5) * 0.04;
+  wishBtn.classList.toggle("near", Math.hypot(walk.x, walk.z) <= FOUNTAIN_REACH);
+  updatePrompt();
+}
+
+function setWalk(on) {
+  if (on === walk.on) return;
+  walk.on = on;
+  hudEl.classList.toggle("hidden", !on);
+  document.getElementById("ui").style.display = on ? "none" : "";
+  document.getElementById("hint").style.display = on ? "none" : "";
+  walkBtn.setAttribute("aria-pressed", String(on));
+  selectFlower(null);
+  if (on) {
+    camera.fov = 72;
+    camera.updateProjectionMatrix();
+    camera.rotation.order = "YXZ";
+    const p = entr(7, 0);                       // départ : sur l'allée, face à l'entrée
+    walk.jy = 0; walk.vy = 0;
+    walk.x = p.x; walk.z = p.z; walk.gy = 0.05;
+    walk.yaw = SIGN_A; walk.pitch = -0.05;
+    walk.keys = {}; walk.last = performance.now() / 1000;
+    updateStatus();
+    buildHeld();
+  } else {
+    camera.fov = 45;
+    camera.updateProjectionMatrix();
+    camera.rotation.order = "XYZ";
+    try { if (document.exitPointerLock) document.exitPointerLock(); } catch (e) {}
+    walk.locked = false; walk.keys = {}; walk.joy.x = 0; walk.joy.y = 0;
+    heldGroup.visible = false;
+  }
+}
+
+function tryLock() {
+  try {
+    const p = canvas.requestPointerLock && canvas.requestPointerLock();
+    if (p && p.catch) p.catch(() => {});
+  } catch (e) {}
+}
+
+walkBtn.addEventListener("click", () => setWalk(!walk.on));
+document.getElementById("hudExit").addEventListener("click", () => setWalk(false));
+document.getElementById("hudNight").addEventListener("click", () => setNight(!isNight));
+document.getElementById("actBtn").addEventListener("click", () => interact());
+document.getElementById("jumpBtn").addEventListener("pointerdown", e => { e.preventDefault(); jump(); });
+document.getElementById("wishBtn").addEventListener("pointerdown", e => { e.preventDefault(); wishPlayer(); });
+if (document.addEventListener) {
+  document.addEventListener("pointerlockchange", () => { walk.locked = document.pointerLockElement === canvas; });
+}
+window.addEventListener("keydown", e => {
+  if (!walk.on) return;
+  const ae = document.activeElement, tag = ae && ae.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  walk.keys[e.code] = true;
+  if (e.code === "KeyE" && !e.repeat) interact();
+  if (e.code === "Space" && !e.repeat) jump();
+  if (e.code === "KeyF" && !e.repeat) wishPlayer();
+  if (e.code === "Escape" && !walk.locked) setWalk(false);
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(e.code)) e.preventDefault();
+});
+window.addEventListener("keyup", e => { walk.keys[e.code] = false; });
+window.addEventListener("blur", () => { walk.keys = {}; });
+
+// Manette tactile : joystick à gauche (déplacement), glisser sur l'écran pour regarder
+const joyEl = document.getElementById("joy"), joyThumb = document.getElementById("joyThumb");
+let joyId = null;
+function joyMove(e) {
+  const r = joyEl.getBoundingClientRect();
+  let x = (e.clientX - (r.left + r.width / 2)) / (r.width / 2), y = (e.clientY - (r.top + r.height / 2)) / (r.height / 2);
+  const l = Math.hypot(x, y);
+  if (l > 1) { x /= l; y /= l; }
+  walk.joy.x = x; walk.joy.y = y;
+  joyThumb.style.transform = `translate(${x * 32}px, ${y * 32}px)`;
+}
+joyEl.addEventListener("pointerdown", e => { joyId = e.pointerId; try { joyEl.setPointerCapture(e.pointerId); } catch (err) {} joyMove(e); });
+joyEl.addEventListener("pointermove", e => { if (e.pointerId === joyId) joyMove(e); });
+const joyEnd = e => {
+  if (e.pointerId !== joyId) return;
+  joyId = null; walk.joy.x = 0; walk.joy.y = 0;
+  joyThumb.style.transform = "translate(0px, 0px)";
+};
+joyEl.addEventListener("pointerup", joyEnd);
+joyEl.addEventListener("pointercancel", joyEnd);
+
+// ----- Massifs vivants : pousses automatiques, fleurs plantées par les passants -----
+const gardenBeds = [];          // { idx, cx, cz, group, plants[30], r, plate, growAt }
+const stats = { grown: 0, planted: 0, coins: 0, playerCoins: 0, wishes: 0 };
+const GARDENER_SHARE = 0.15;    // part des clients qui viennent planter leur propre fleur
+const WISH_SHARE = 0.4;         // part des clients qui jettent une pièce dans la fontaine
+const WISH_CHANCE = 0.01;       // chance de voir le vœu se réaliser
+const FOUNTAIN_REACH = 8.0;     // distance max pour jeter une pièce
+let growRate = 5;               // pousses par minute et par massif (curseur de la barre)
+let wildKeep = [];              // noms des fleurs poussées / plantées, conservés quand le jardin est reconstruit
+const liveEl = document.getElementById("liveInfo");
+const bannerEl = document.getElementById("banner");
+const wishBtn = document.getElementById("wishBtn");
+
+// Taille, nom et pièces d'une fleur (taille tirée entre la moitié et presque la hauteur d'un personnage)
+function decorateFlower(flower, r, pieces, u) {
+  flower.userData.name = r.name;
+  flower.userData.idx = -1;
+  flower.userData.order = RECIPES.indexOf(r);
+  flower.userData.color = pieces.petals[0] ? pieces.petals[0].couleur : "";
+  flower.userData.pieces = pieces;
+  const target = (0.5 + 0.45 * u) * CHAR_H;
+  flower.userData.h = target;
+  flower.userData.base = target / (flower.userData.height * U);
+  flower.scale.setScalar(flower.userData.base);
+}
+
+// Plante une fleur sur un emplacement du massif
+function attachFlower(bed, slot, flower) {
+  const sx = bed.slots[slot][0], sz = bed.slots[slot][1];
+  flower.position.set(sx, 0.4, sz);
+  flower.userData.wx = bed.cx + sx * U;
+  flower.userData.wz = bed.cz + sz * U;
+  flower.userData.bed = bed.idx;
+  flower.userData.slot = slot;
+  bed.plants[slot] = flower;
+  bed.group.add(flower);
+  flowerList.push(flower);
+}
+
+// Pièces d'une fleur « sauvage » : couleurs prises dans le stock sans le consommer
+function wildPieces(r) {
+  const pick = role => {
+    const pool = usable(r, role, currentPools[role]);
+    return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+  };
+  const pp = pick("petale"), st = pick("tige"), lf = pick("feuille"), ce = r.centres ? pick("centre") : null;
+  if (!pp || !st || !lf || (r.centres && !ce)) return null;
+  const copy = (e, n) => Array.from({ length: n }, () => ({ type: e.type, couleur: e.couleur }));
+  return {
+    petals: copy(pp, r.petals),
+    stem: { type: st.type, couleur: st.couleur },
+    leaves: copy(lf, r.leaves),
+    centre: ce ? { type: ce.type, couleur: ce.couleur } : null
+  };
+}
+
+function spawnWild(bed, slot, r, animate) {
+  const pieces = wildPieces(r);
+  if (!pieces) return null;
+  const flower = makeFlower(r, pieces.petals, pieces.stem, pieces.leaves, pieces.centre, Math.random());
+  decorateFlower(flower, r, pieces, Math.random());
+  flower.userData.wild = true;
+  attachFlower(bed, slot, flower);
+  flower.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+  wildKeep.push(r.name);
+  if (animate) markNew(flower);
+  return flower;
+}
+
+// Après une reconstruction du jardin, les fleurs poussées ou plantées reviennent (sans animation)
+function seedWild() {
+  if (!world.grow) return;
+  const names = wildKeep;
+  wildKeep = [];
+  if (!gardenBeds.length) return;
+  names.forEach(name => {
+    const r = RECIPES.find(x => x.name === name);
+    const free = [];
+    gardenBeds.forEach(b => b.plants.forEach((p, i) => { if (p === null) free.push([b, i]); }));
+    if (!r || !free.length) return;
+    const f = free[Math.floor(Math.random() * free.length)];
+    spawnWild(f[0], f[1], r, false);
+  });
+}
+
+// Pousses automatiques : chaque massif qui n'est pas plein fait pousser une fleur de temps en temps
+function updateGrowth(now) {
+  if (!world.ready || !world.grow) return;
+  for (const b of gardenBeds) {
+    if (!b.growAt) b.growAt = now + 3 + Math.random() * 8;
+    if (now < b.growAt) continue;
+    b.growAt = now + (growRate > 0 ? (60 / growRate) * (0.6 + 0.8 * Math.random()) : 2);
+    if (growRate <= 0) continue;
+    const free = [];
+    b.plants.forEach((p, i) => { if (p === null) free.push(i); });
+    const types = gardenPlan.filter(p => p.n > 0);
+    if (!free.length || !types.length) continue;
+    const r = types[Math.floor(Math.random() * types.length)].res.recipe;
+    if (spawnWild(b, free[Math.floor(Math.random() * free.length)], r, true)) stats.grown++;
+  }
+}
+
+// Passants jardiniers : un client qui porte une fleur va la planter dans un massif qui n'est pas plein
+function pickPlantTarget(c) {
+  const cands = gardenBeds
+    .filter(b => b.plants.some(p => p === null))
+    .map(b => ({ b, d: Math.hypot(b.cx - c.x, b.cz - c.z) }))
+    .sort((a, b) => a.d - b.d);
+  if (!cands.length) return null;
+  const b = cands[Math.floor(Math.random() * Math.min(2, cands.length))].b;
+  const free = [];
+  b.plants.forEach((p, i) => { if (p === null) free.push(i); });
+  return { bed: b, slot: free[Math.floor(Math.random() * free.length)] };
+}
+
+function expandPlant(c) {
+  c.tasks.shift();
+  if (!c.carrying || !c.flowerType || !world.grow) return;
+  const tgt = pickPlantTarget(c);
+  if (!tgt) return;
+  const bed = tgt.bed, slot = tgt.slot;
+  bed.plants[slot] = "reserve";                         // emplacement réservé
+  const sx = bed.cx + bed.slots[slot][0] * U, sz = bed.cz + bed.slots[slot][1] * U;
+  let dx = sx - bed.cx, dz = sz - bed.cz;
+  const dl = Math.hypot(dx, dz);
+  if (dl < 1e-3) { dx = 1; dz = 0; } else { dx /= dl; dz /= dl; }
+  const stand = { x: sx + dx * 0.7, z: sz + dz * 0.7 };                       // il se place côté extérieur de la fleur
+  const edge = { x: bed.cx + dx * (bed.r + 1.6), z: bed.cz + dz * (bed.r + 1.6) };   // puis ressort du massif
+  c.tasks.unshift(
+    { k: "go", p: stand, inside: true, enter: bed.idx },
+    { k: "wait", d: 2.4, face: { x: sx, z: sz }, plant: true, inside: true, enter: bed.idx, act: cc => plantFrom(cc, bed, slot) },
+    { k: "go", p: edge, inside: true, enter: bed.idx }
+  );
+}
+
+function plantFrom(c, bed, slot) {
+  const r = RECIPES.find(x => x.name === c.flowerType);
+  if (r && spawnWild(bed, slot, r, true)) stats.planted++;
+  else bed.plants[slot] = null;                         // plantation impossible : on libère l'emplacement
+  if (c.flowerMesh) c.m.armR.remove(c.flowerMesh);
+  c.flowerMesh = null;
+  c.carrying = false;
+  c.flowerType = null;
+}
+
+// ----- Fontaine à vœux : pièces, ricochets d'eau, méga jet d'eau -----
+const coinMat = new THREE.MeshStandardMaterial({ color: 0xffc83a, emissive: 0x6b4a00, emissiveIntensity: 0.6, roughness: 0.25, metalness: 0.6 });
+const COINS = [];
+for (let i = 0; i < 8; i++) {
+  const m = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, 0.03, 14), coinMat);
+  m.visible = false;
+  scene.add(m);
+  COINS.push({ m, t0: -1 });
+}
+const RIPPLES = [];
+for (let i = 0; i < 8; i++) {
+  const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, side: THREE.DoubleSide, depthWrite: false });
+  const m = new THREE.Mesh(new THREE.RingGeometry(0.18, 0.26, 32), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.visible = false;
+  scene.add(m);
+  RIPPLES.push({ m, mat, t0: -1 });
+}
+const STARS = [];
+{
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 96;
+  const x = cv.getContext("2d");
+  x.fillStyle = "#ffd23a";
+  x.strokeStyle = "#ffffff";
+  x.lineWidth = 4;
+  x.beginPath();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 18 : 42;
+    if (i) x.lineTo(48 + Math.cos(a) * r, 50 + Math.sin(a) * r); else x.moveTo(48 + Math.cos(a) * r, 50 + Math.sin(a) * r);
+  }
+  x.closePath();
+  x.fill();
+  x.stroke();
+  const tex = new THREE.CanvasTexture(cv);
+  for (let i = 0; i < 6; i++) {
+    const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false, depthWrite: false, fog: false });
+    const sp = new THREE.Sprite(mat);
+    sp.renderOrder = 20;
+    sp.visible = false;
+    scene.add(sp);
+    STARS.push({ sp, mat, t0: -1, x: 0, y: 0, z: 0, size: 0.5 });
+  }
+}
+function spawnRipple(x, z) {
+  const r = RIPPLES.find(q => q.t0 < 0) || RIPPLES[0];
+  r.m.position.set(x, FY + 0.74, z);
+  r.t0 = performance.now() / 1000;
+  r.m.visible = true;
+}
+function spawnStar(x, y, z, size) {
+  const s = STARS.find(q => q.t0 < 0) || STARS[0];
+  s.x = x; s.y = y; s.z = z; s.size = size;
+  s.t0 = performance.now() / 1000;
+  s.sp.visible = true;
+}
+function throwCoin(from, onLand) {
+  const c = COINS.find(q => q.t0 < 0);
+  if (!c) { if (onLand) onLand(); return; }              // trop de pièces en l'air : le vœu compte quand même
+  const a = Math.random() * Math.PI * 2, rr = Math.random() * 1.3;
+  c.sx = from.x; c.sy = from.y; c.sz = from.z;
+  c.ex = Math.cos(a) * rr; c.ey = FY + 0.78; c.ez = Math.sin(a) * rr;
+  c.T = 0.55 + Math.hypot(c.ex - c.sx, c.ez - c.sz) * 0.05;
+  c.t0 = performance.now() / 1000;
+  c.onLand = onLand;
+  c.m.visible = true;
+}
+function updateCoins(now) {
+  for (const c of COINS) {
+    if (c.t0 < 0) continue;
+    const u = (now - c.t0) / c.T;
+    if (u >= 1) {
+      c.t0 = -1;
+      c.m.visible = false;
+      spawnRipple(c.ex, c.ez);
+      spawnStar(c.ex, c.ey + 0.3, c.ez, 0.5);
+      if (c.onLand) c.onLand();
+      continue;
+    }
+    c.m.position.set(c.sx + (c.ex - c.sx) * u, c.sy + (c.ey - c.sy) * u + 5.6 * u * (1 - u), c.sz + (c.ez - c.sz) * u);
+    c.m.rotation.set(u * 14, u * 5, 0);
+  }
+}
+function updateRipples(now) {
+  for (const r of RIPPLES) {
+    if (r.t0 < 0) continue;
+    const age = now - r.t0;
+    if (age > 1.4) { r.t0 = -1; r.m.visible = false; continue; }
+    r.m.scale.setScalar(1 + age * 7);
+    r.mat.opacity = 0.7 * (1 - age / 1.4);
+  }
+  for (const s of STARS) {
+    if (s.t0 < 0) continue;
+    const age = now - s.t0;
+    if (age > 1.3) { s.t0 = -1; s.sp.visible = false; continue; }
+    const k = age / 1.3, sc = s.size * (0.6 + 0.8 * Math.sin(Math.min(k * 2, 1) * Math.PI / 2));
+    s.sp.position.set(s.x, s.y + age * 0.8, s.z);
+    s.sp.scale.set(sc, sc, 1);
+    s.mat.opacity = k < 0.6 ? 1 : 1 - (k - 0.6) / 0.4;
+  }
+}
+
+// Méga jet d'eau : une colonne de gouttes qui monte jusqu'au ciel
+const MEGA_DROPS = 520, MEGA_T = 5.72, MEGA_V = 34, MEGA_G = 12, MEGA_DUR = 10;
+const mega = { t0: -1 };
+const megaDrops = new THREE.InstancedMesh(new THREE.SphereGeometry(0.17, 8, 6), dropMat, MEGA_DROPS);
+megaDrops.frustumCulled = false;
+megaDrops.visible = false;
+const megaCore = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.22, 0.5, 1, 14, 1, true),
+  new THREE.MeshBasicMaterial({ color: 0xbfe8ff, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide, fog: false })
+);
+megaCore.visible = false;
+fountain.add(megaDrops, megaCore);
+
+function startMegaJet() { mega.t0 = performance.now() / 1000; }
+// Position (par rapport à la fontaine) de la goutte i à l'instant now, ou null si elle n'est pas en vol
+function megaDropPos(i, now) {
+  if (mega.t0 < 0) return null;
+  const phase = (((i * 0.61803) % 1) * MEGA_T);
+  const age = now - mega.t0 - phase;
+  if (age < 0) return null;
+  const cycle = Math.floor(age / MEGA_T);
+  if (mega.t0 + phase + cycle * MEGA_T > mega.t0 + MEGA_DUR) return null;     // le jet s'arrête : les dernières gouttes retombent
+  const s = age - cycle * MEGA_T;
+  const a = i * 2.399, vh = 0.1 + (i % 7) * 0.1;
+  return { x: Math.cos(a) * vh * s, y: 2.8 + MEGA_V * s - 0.5 * MEGA_G * s * s, z: Math.sin(a) * vh * s };
+}
+function updateMegaJet(now) {
+  if (mega.t0 < 0) return;
+  const age = now - mega.t0;
+  if (age > MEGA_DUR + MEGA_T + 0.2) { mega.t0 = -1; megaDrops.visible = false; megaCore.visible = false; return; }
+  megaDrops.visible = true;
+  for (let i = 0; i < MEGA_DROPS; i++) {
+    const p = megaDropPos(i, now);
+    if (p) dropDummy.position.set(p.x, p.y, p.z); else dropDummy.position.set(0, -50, 0);
+    dropDummy.updateMatrix();
+    megaDrops.setMatrixAt(i, dropDummy.matrix);
+  }
+  megaDrops.instanceMatrix.needsUpdate = true;
+  const up = Math.min(1, age / 1.3), H = 52 * (1 - Math.pow(1 - up, 3));
+  const fade = age < MEGA_DUR - 1.5 ? 1 : Math.max(0, (MEGA_DUR - age) / 1.5);
+  megaCore.visible = fade > 0;
+  megaCore.scale.set(1, Math.max(H, 0.01), 1);
+  megaCore.position.y = 2.8 + H / 2;
+  megaCore.material.opacity = 0.3 * fade * (0.85 + 0.15 * Math.sin(age * 30));
+}
+
+let bannerTimer = null;
+function showBanner(msg) {
+  bannerEl.textContent = msg;
+  bannerEl.classList.add("show");
+  clearTimeout(bannerTimer);
+  bannerTimer = setTimeout(() => bannerEl.classList.remove("show"), 5000);
+}
+
+// Le vœu se réalise une fois sur cent : méga jet d'eau
+function makeWish(who, roll) {
+  stats.coins++;
+  const lucky = (roll === undefined ? Math.random() : roll) < WISH_CHANCE;
+  if (lucky) {
+    stats.wishes++;
+    startMegaJet();
+    showBanner(who === "player" ? "✨ Ton vœu se réalise ! Méga jet d’eau jusqu’au ciel !" : "✨ Le vœu d’un petit personnage se réalise ! Méga jet d’eau jusqu’au ciel !");
+  }
+  return lucky;
+}
+
+let lastCoin = 0;
+function wishPlayer(roll) {
+  if (!walk.on) return;
+  const now = performance.now() / 1000;
+  if (Math.hypot(walk.x, walk.z) > FOUNTAIN_REACH) { flashHud("Approche-toi de la fontaine pour jeter une pièce", "info"); return; }
+  if (now - lastCoin < 0.6) return;
+  lastCoin = now;
+  stats.playerCoins++;
+  const from = { x: walk.x - Math.sin(walk.yaw) * 0.4, y: walk.gy + walk.jy + EYE - 0.25, z: walk.z - Math.cos(walk.yaw) * 0.4 };
+  throwCoin(from, () => {
+    const lucky = makeWish("player", roll);
+    if (lucky) flashHud("✨ Ton vœu se réalise !", "ok");
+    else flashHud("🪙 Vœu fait… rien cette fois (1 chance sur 100)", "info");
+    updateStatus();
+  });
+  updateStatus();
+}
+
+// Passants : un client sur trois ou quatre jette une pièce, debout au bord du bassin
+function wishTasks() {
+  const a = Math.random() * Math.PI * 2;
+  return [
+    { k: "go", p: { x: Math.cos(a) * 4.1, z: Math.sin(a) * 4.1 }, inside: true, wish: true },
+    { k: "wait", d: 2.0, face: { x: 0, z: 0 }, wish: true, inside: true, act: npcWish }
+  ];
+}
+function npcWish(c) {
+  throwCoin({ x: c.x, y: 1.1, z: c.z }, () => { makeWish("npc"); });
+}
+
+// Compteur en direct (sous le tableau)
+let liveText = "";
+function updateLive() {
+  let n = 0, cap = 0;
+  for (const b of gardenBeds) {
+    cap += b.cap;
+    for (const p of b.plants) if (p && p !== "reserve") n++;
+  }
+  const txt = world.grow
+    ? `🌱 Massifs : ${n} / ${cap} fleurs  ·  poussées seules : ${stats.grown}  ·  plantées par les passants : ${stats.planted}  ·  🪙 pièces : ${stats.coins}  ·  ✨ vœux exaucés : ${stats.wishes}`
+    : `🌱 Vue d’une seule fleur : les massifs ne poussent pas.  ·  🪙 pièces : ${stats.coins}  ·  ✨ vœux exaucés : ${stats.wishes}`;
+  if (txt !== liveText) { liveText = txt; liveEl.textContent = txt; }
+}
+
+const growEl = document.getElementById("growRate");
+const growVal = document.getElementById("growVal");
+growEl.addEventListener("input", () => {
+  growRate = parseInt(growEl.value, 10) || 0;
+  growVal.textContent = String(growRate);
+});
+
+// ----- Mode nuit -----
+const nightBtn = document.getElementById("nightBtn");
+function setNight(on, save = true) {
+  isNight = on;
+  const col = skyGeo.attributes.color;
+  col.array.set(on ? SKY_NIGHT : SKY_DAY);
+  col.needsUpdate = true;
+  const hor = on ? 0x14264a : HORIZON;
+  scene.background.setHex(hor);
+  scene.fog.color.setHex(hor);
+  scene.fog.near = on ? 40 : 70;
+  scene.fog.far = on ? 170 : 210;
+  ambient.color.setHex(on ? 0x5a6aa0 : 0xffffff);
+  ambient.intensity = on ? 0.32 : 0.25;
+  hemi.color.setHex(on ? 0x2a3f7a : 0xdcefff);
+  hemi.groundColor.setHex(on ? 0x1b2b1c : 0x5a7a40);
+  hemi.intensity = on ? 0.38 : 0.35;
+  // La lune remplace le soleil comme source d’ombres
+  sun.color.setHex(on ? 0x8fb0ff : 0xfff4e0);
+  sun.intensity = on ? 0.5 : 0.6;
+  if (on) sun.position.set(-22, 38, -26); else sun.position.set(25, 45, 20);
+  cloudMat.color.setHex(on ? 0x3a4468 : 0xffffff);
+  cloudMat.opacity = on ? 0.55 : 0.92;
+  stars.visible = on;
+  moon.visible = on;
+  glassMat.emissiveIntensity = on ? 2.2 : 0.25;
+  haloMat.visible = on;
+  waterMat.emissiveIntensity = on ? 0.7 : 0.08;
+  dropMat.emissiveIntensity = on ? 0.9 : 0.15;
+  faceMat.emissiveIntensity = on ? 0.5 : 0;
+  shopSignMat.emissiveIntensity = on ? 0.55 : 0;
+  priceMat.emissiveIntensity = on ? 0.5 : 0;
+  fountainLight.visible = on;
+  refreshLampLights();
+  const root = document.documentElement;
+  if (on) root.dataset.theme = "dark"; else delete root.dataset.theme;
+  nightBtn.setAttribute("aria-pressed", String(on));
+  nightBtn.textContent = on ? "☀️ Jour" : "🌙 Nuit";
+  document.getElementById("hudNight").textContent = on ? "☀️ Jour" : "🌙 Nuit";
+  if (save) { try { localStorage.setItem("jardin-nuit", on ? "1" : "0"); } catch (e) {} }
+}
+nightBtn.addEventListener("click", () => setNight(!isNight));
+{
+  let saved = false;
+  try { saved = localStorage.getItem("jardin-nuit") === "1"; } catch (e) {}
+  setNight(saved, false);
+}
+
+// Cailloux : un liseré autour de chaque massif et quelques pierres le long de l'allée
+const PEBBLE_GEO = new THREE.IcosahedronGeometry(0.5, 0);
+const pebbleMats = [0x9aa0a6, 0xb4ada0, 0x7b8088].map(c => new THREE.MeshStandardMaterial({ color: c, roughness: 0.85, flatShading: true }));
+function makePebbles(beds, Rf) {
+  const lists = [[], [], []];
+  const push = (x, z, s, key) => {
+    const k = Math.floor(rand(key * 7.31 + 1) * 3);
+    lists[k].push({ x, z, s, rot: rand(key * 3.17 + 2) * Math.PI * 2, sy: 0.5 + rand(key * 5.53 + 3) * 0.3 });
+  };
+  beds.forEach((b, bi) => {
+    const R = (b.plate || b.r) + 0.28;
+    const n = Math.max(16, Math.round((Math.PI * 2 * R) / 0.34));
+    for (let i = 0; i < n; i++) {
+      const key = bi * 1000 + i;
+      const a = (i / n) * Math.PI * 2 + (rand(key + 0.5) - 0.5) * 0.08;
+      const rr = R + (rand(key * 1.7 + 4) - 0.5) * 0.26;
+      push(b.x + Math.cos(a) * rr, b.z + Math.sin(a) * rr, 0.14 + rand(key * 2.3 + 5) * 0.16, key);
+      // de temps en temps un petit caillou de plus, un peu plus loin
+      if (rand(key * 4.1 + 6) < 0.3) push(b.x + Math.cos(a + 0.05) * (rr + 0.22), b.z + Math.sin(a + 0.05) * (rr + 0.22), 0.07 + rand(key * 6.7 + 7) * 0.07, key + 0.5);
+    }
+  });
+  // Bordure de l'allée, de la place jusqu'au bout du chemin
+  const cx = Math.cos(PHI_S), sz = Math.sin(PHI_S);
+  for (let r = PLAZA_R + 1.0, i = 0; r < Rf + PATH_OUT; r += 0.5, i++) {
+    if (Math.abs(r - Rf) < 0.7) continue;                       // pas contre les piliers du portail
+    [-1, 1].forEach((sd, k) => {
+      const key = 900000 + i * 2 + k;
+      const lat = sd * (1.5 + (rand(key) - 0.5) * 0.24);
+      push(cx * r - sz * lat, sz * r + cx * lat, 0.1 + rand(key * 1.3 + 8) * 0.12, key);
+    });
+  }
+  const group = new THREE.Group();
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), yAxis = new THREE.Vector3(0, 1, 0);
+  lists.forEach((list, k) => {
+    const mesh = new THREE.InstancedMesh(PEBBLE_GEO, pebbleMats[k], list.length);
+    list.forEach((p, i) => {
+      q.setFromAxisAngle(yAxis, p.rot);
+      m4.compose(new THREE.Vector3(p.x, p.s * p.sy * 0.35, p.z), q, new THREE.Vector3(p.s * 1.15, p.s * p.sy, p.s));
+      mesh.setMatrixAt(i, m4);
+    });
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    group.add(mesh);
+  });
+  return group;
+}
+
+function buildGarden(plan, newMap = {}) {
+  flowers.traverse(o => { if (o.isInstancedMesh) o.dispose(); if (o.geometry && o.geometry.userData.own) o.geometry.dispose(); });
+  while (flowers.children.length) flowers.remove(flowers.children[0]);
+  animList = [];
+  flowerList = [];
+  selectFlower(null);
+  clearCustomers();
+  regrow.length = 0;
+  gardenBeds.length = 0;
+  const entries = plan.filter(p => p.n > 0);
+  const totalN = entries.reduce((s, p) => s + p.n, 0);
+  emptyEl.style.display = totalN === 0 ? "block" : "none";
+  signInfo = { total: totalN, parts: entries.map(p => ({ name: p.res.recipe.name, n: p.n })) };
+
+  // Stock de travail partagé : chaque fleur y prélève ses pièces
+  const work = {};
+  for (const k of Object.keys(currentPools)) work[k] = currentPools[k].map(p => ({ ...p }));
+  const take = (r, key, count) => {
+    const pool = usable(r, key, work[key]);
+    const out = [];
+    const grab = (p, k) => {
+      for (let i = 0; i < k; i++) out.push({ type: p.type, couleur: p.couleur });
+      p.quantite -= k;
+    };
+    const whole = pool.find(p => p.quantite >= count);
+    if (whole) grab(whole, count);
+    else {
+      for (const p of pool) {
+        if (out.length >= count) break;
+        const k = Math.min(p.quantite, count - out.length);
+        if (k > 0) grab(p, k);
+      }
+    }
+    return out;
+  };
+
+  // Les recettes à couleur imposée (rose) se servent en premier
+  const ordered = [...entries].sort((a, b) => (b.res.recipe.petalColor ? 1 : 0) - (a.res.recipe.petalColor ? 1 : 0));
+  const plants = [];
+  let seedN = 0;
+  ordered.forEach(({ res, n }) => {
+    const r = res.recipe;
+    for (let i = 0; i < n; i++) {
+      const petals = take(r, "petale", r.petals);
+      const stem = take(r, "tige", r.stems)[0];
+      const leaves = take(r, "feuille", r.leaves);
+      const centre = r.centres ? take(r, "centre", r.centres)[0] : null;
+      const flower = makeFlower(r, petals, stem, leaves, centre, rand(++seedN));
+      decorateFlower(flower, r, { petals, stem, leaves, centre }, rand(seedN * 7 + 3));
+      flower.userData.idx = i;
+      plants.push(flower);
+    }
+  });
+  // Rangées par type de fleur ; elles remplissent d'abord les massifs du stock
+  plants.sort((a, b) => a.userData.order - b.userData.order || a.userData.idx - b.userData.idx);
+  // Plan du jardin : la clôture ne grandit que si nécessaire, des massifs plus petits comblent le terrain
+  const layout = planGarden(plants.length);
+  const Rf = layout.Rf;
+  let cursor = 0;
+  const headPositions = [];
+  const obst = [];
+  const bedLamps = new THREE.Group();
+  layout.beds.forEach(lb => {
+    const bed = makeRoundPlate(lb.Rs, baseMat);
+    bed.scale.setScalar(U);
+    const slots = SLOTS[lb.cap];
+    const gb = {
+      idx: gardenBeds.length, cx: lb.x, cz: lb.z, group: bed, cap: lb.cap, slots,
+      plants: new Array(lb.cap).fill(null), r: lb.R, plate: lb.Rs * U, growAt: 0
+    };
+    gardenBeds.push(gb);
+    const mine = plants.slice(cursor, cursor + lb.stock);
+    cursor += lb.stock;
+    // Les fleurs du stock se répartissent au hasard sur les emplacements ; les autres se rempliront peu à peu
+    const keys = slots.map((_, i) => [rand(gb.idx * 131 + i * 7.7 + 1), i]).sort((a, b) => a[0] - b[0]).map(x => x[1]);
+    mine.forEach((flower, i) => attachFlower(gb, keys[i], flower));
+    bed.traverse(o => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+    // Fleurs nouvellement possibles : elles poussent avec un halo doré
+    mine.forEach(flower => {
+      const from = newMap[flower.userData.name];
+      if (from !== undefined && flower.userData.idx >= from) markNew(flower);
+    });
+    bed.position.set(gb.cx, 0, gb.cz);
+    obst.push({ x: gb.cx, z: gb.cz, r: gb.r, plate: gb.plate, zone: 1.2, bed: true, idx: gb.idx });
+    flowers.add(bed);
+
+    // Un lampadaire au bord extérieur du massif (côté opposé à la place)
+    const d = Math.hypot(lb.x, lb.z) || 1, lr = d + lb.R + 1.8;
+    const lamp = makeLamp();
+    lamp.position.set((lb.x / d) * lr, 0, (lb.z / d) * lr);
+    obst.push({ x: lamp.position.x, z: lamp.position.z, r: 0.5, zone: 0.6 });
+    bedLamps.add(lamp);
+    headPositions.push(new THREE.Vector3(lamp.position.x, LAMP_HEAD_Y, lamp.position.z));
+  });
+  flowers.add(bedLamps);
+  // Fleurs poussées ou plantées avant la reconstruction du jardin
+  world.grow = selectEl.selectedIndex <= 0;
+  seedWild();
+
+  // Enclos : la clôture entoure tout le jardin ; l'entrée, la boutique et le panneau sont côté caméra de départ
+  world.Rf = Rf;
+  const gateHeads = buildEnclosure(Rf);
+  placeEntrance();
+  world.obst = obst.concat(fixedObstacles(gateHeads));
+  world.beds = obst.filter(o => o.bed);
+  flowers.add(makePebbles(world.beds, Rf));
+  world.ready = true;
+  assignLampLights(gateHeads.concat(headPositions, fountainHeads));
+  drawSign();
+
+  // L'ombre couvre tout le jardin
+  const sh = Rf + 14;
+  sun.shadow.camera.left = -sh; sun.shadow.camera.right = sh;
+  sun.shadow.camera.top = sh; sun.shadow.camera.bottom = -sh;
+  sun.shadow.camera.updateProjectionMatrix();
+
+  // On ne recadre la caméra que si le nombre de fleurs ou la vue change
+  const fitKey = totalN + ":" + selectEl.selectedIndex;
+  if (fitKey !== lastFit) {
+    radius = Math.max(14, Rf * 1.6);
+    target.set(0, 2.0, 0);
+    lastFit = fitKey;
+  }
+}
+
+function rebuild(newMap) {
+  const idx = selectEl.selectedIndex;
+  const plan = idx <= 0
+    ? gardenPlan
+    : [{ res: results[idx - 1], n: Math.min(results[idx - 1].possible, COUNT_CAP) }];
+  buildGarden(plan, newMap);
+}
+
+// ---------- Orbite (souris et tactile) ----------
+const clamp = (x, a, b) => Math.min(Math.max(x, a), b);
+const pointers = new Map();
+let pinchDist = 0, lastInteraction = performance.now();
+let downInfo = null;
+
+function updateCamera() {
+  camera.position.set(
+    target.x + radius * Math.sin(phi) * Math.sin(theta),
+    target.y + radius * Math.cos(phi),
+    target.z + radius * Math.sin(phi) * Math.cos(theta)
+  );
+  camera.lookAt(target);
+}
+function pinchNow() {
+  const [a, b] = [...pointers.values()];
+  return Math.hypot(a.x - b.x, a.y - b.y);
+}
+
+const canvas = renderer.domElement;
+canvas.addEventListener("pointerdown", e => {
+  if (walk.on && !walk.locked && e.pointerType === "mouse") tryLock();
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY, pan: e.button === 2 || e.shiftKey });
+  lastInteraction = performance.now();
+  canvas.setPointerCapture(e.pointerId);
+  if (pointers.size === 2) pinchDist = pinchNow();
+  downInfo = pointers.size === 1 && e.button === 0 && !e.shiftKey ? { x: e.clientX, y: e.clientY, t: performance.now() } : null;
+});
+canvas.addEventListener("pointermove", e => {
+  if (walk.on && walk.locked) {
+    walk.yaw -= e.movementX * 0.0025;
+    walk.pitch = clamp(walk.pitch - e.movementY * 0.0025, -1.3, 1.3);
+    return;
+  }
+  const p = pointers.get(e.pointerId);
+  if (!p) return;
+  lastInteraction = performance.now();
+  if (pointers.size === 1) {
+    const dx = e.clientX - p.x, dy = e.clientY - p.y;
+    if (walk.on) {
+      walk.yaw -= dx * 0.004;
+      walk.pitch = clamp(walk.pitch - dy * 0.004, -1.3, 1.3);
+    } else if (p.pan) {
+      // Se déplacer dans le jardin : le sol suit le curseur
+      const k = radius * 0.0016;
+      const fx = -Math.sin(theta), fz = -Math.cos(theta);
+      const rx = Math.cos(theta), rz = -Math.sin(theta);
+      target.x += -rx * dx * k + fx * dy * k;
+      target.z += -rz * dx * k + fz * dy * k;
+      const d = Math.hypot(target.x, target.z);
+      if (d > 80) { target.x *= 80 / d; target.z *= 80 / d; }
+    } else {
+      theta -= dx * 0.006;
+      phi = clamp(phi - dy * 0.006, 0.1, 1.5);
+    }
+  }
+  p.x = e.clientX; p.y = e.clientY;
+  if (pointers.size === 2 && !walk.on) {
+    const d = pinchNow();
+    if (pinchDist > 0 && d > 0) radius = clamp(radius * pinchDist / d, 3, 160);
+    pinchDist = d;
+  }
+});
+const endPointer = e => { pointers.delete(e.pointerId); pinchDist = 0; };
+canvas.addEventListener("pointerup", e => {
+  const d = downInfo;
+  downInfo = null;
+  endPointer(e);
+  if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6 && performance.now() - d.t < 500) {
+    if (walk.on) { if (walk.locked) interact(); } else pickFlower(e.clientX, e.clientY);
+  }
+});
+canvas.addEventListener("pointercancel", endPointer);
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  lastInteraction = performance.now();
+  radius = clamp(radius * (1 + e.deltaY * 0.001), 3, 160);
+}, { passive: false });
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+function animate() {
+  requestAnimationFrame(animate);
+  if (pointers.size === 0 && performance.now() - lastInteraction > 10000) theta += 0.0015;
+  clouds.rotation.y += 0.00008;
+  updateFountain(performance.now() / 1000);
+  updateVendor(performance.now() / 1000);
+  updateCrowd();
+  updateExtras(performance.now() / 1000);
+  const tNow = performance.now();
+  for (const p of animList) {
+    if (!p.userData.born) continue;
+    const t = (tNow - p.userData.born) / 1000;
+    const k = Math.min(t / 0.7, 1);
+    const c1 = 1.70158, c3 = c1 + 1;
+    const e = 1 + c3 * Math.pow(k - 1, 3) + c1 * Math.pow(k - 1, 2);
+    p.scale.setScalar((p.userData.base ?? 1) * Math.max(e, 0.01));
+    const ring = p.userData.ring;
+    if (ring) {
+      const rp = Math.min(t / 3, 1);
+      ring.material.opacity = 0.9 * (1 - rp) * (0.6 + 0.4 * Math.sin(t * 8));
+      if (rp >= 1) {
+        p.remove(ring);
+        ring.geometry.dispose();
+        ring.material.dispose();
+        p.userData.ring = null;
+        p.userData.born = 0;
+        p.scale.setScalar(p.userData.base ?? 1);
+      }
+    }
+  }
+  if (walk.on) updateWalk(); else updateCamera();
+  renderer.render(scene, camera);
+}
+
+// ---------- Données ----------
+function onSelectionChange() {
+  renderSummary();
+  rebuild({});
+}
+// ---------- Stock interactif ----------
+const ROLE_ORDER = ["petale", "tige", "feuille", "centre"];
+const ROLE_TITLE = { petale: "Pétales", tige: "Tiges", feuille: "Feuilles", centre: "Centres" };
+const ROLE_TYPE = { petale: "Pétale", tige: "Tige", feuille: "Feuille", centre: "Bouton (centre)" };
+const ROLE_COLOR = { petale: "Rose clair", tige: "Vert", feuille: "Vert fonce", centre: "Rose" };
+const COLOR_CHOICES = [["Rose clair", "Rose clair"], ["Rose foncé", "Rose fonce"], ["Rose", "Rose"], ["Vert foncé", "Vert fonce"], ["Vert", "Vert"], ["Jaune", "Jaune"], ["Jaune pâle", "Jaune pale"], ["Jaune-vert", "Jaune-vert"], ["Orange", "Orange"], ["Marron", "Marron"], ["Turquoise", "Turquoise"], ["Blanc", "Blanc"], ["Noir", "Noir"]];
+COLOR_CHOICES.forEach(([label, value]) => {
+  const o = el("option", "", label);
+  o.value = value;
+  addColor.appendChild(o);
+});
+
+function normalizeInventory(data) {
+  return data
+    .filter(it => it && it.type)
+    .map(it => ({
+      type: String(it.type),
+      couleur: String(it.couleur || ""),
+      quantite: Math.max(0, parseInt(it.quantite ?? it["quantité"] ?? it.quantity, 10) || 0)
+    }));
+}
+
+function shortagesForNext(res) {
+  const out = [];
+  for (const k of Object.keys(res.needs)) {
+    if (!res.needs[k]) continue;
+    const short = res.needs[k] * (res.possible + 1) - res.avail[k];
+    if (short > 0) out.push([k, short]);
+  }
+  return out;
+}
+
+function addToInventory(role, color, qty) {
+  const type = ROLE_TYPE[role];
+  const existing = inventory.find(it => norm(it.type) === norm(type) && norm(it.couleur) === norm(color));
+  if (existing) existing.quantite = Math.min(999, existing.quantite + qty);
+  else inventory.push({ type, couleur: color, quantite: Math.min(999, qty) });
+}
+
+function setQty(item, value) {
+  item.quantite = clampInt(value, 0, 999);
+  refresh();
+}
+function clampInt(v, a, b) {
+  v = parseInt(v, 10);
+  if (isNaN(v)) v = 0;
+  return Math.min(Math.max(v, a), b);
+}
+
+function renderStock() {
+  const host = document.getElementById("stockList");
+  host.textContent = "";
+  const groups = { petale: [], tige: [], feuille: [], centre: [] };
+  let unused = 0;
+  inventory.forEach(it => {
+    const cat = categorize(it.type);
+    if (cat) groups[cat].push(it); else unused++;
+  });
+
+  ROLE_ORDER.forEach(role => {
+    const items = groups[role];
+    const sum = items.reduce((s, it) => s + it.quantite, 0);
+    const head = el("div", "grp");
+    head.appendChild(el("span", "", ROLE_TITLE[role]));
+    const ctl = el("span", "grp-ctl");
+    const gm = el("button", "qbtn ten", "−10");
+    gm.title = "Retirer 10 " + ROLE_TITLE[role].toLowerCase();
+    gm.addEventListener("click", () => groupChange(role, -10));
+    const gp = el("button", "qbtn ten", "+10");
+    gp.title = "Ajouter 10 " + ROLE_TITLE[role].toLowerCase();
+    gp.addEventListener("click", () => groupChange(role, 10));
+    ctl.append(gm, gp, el("span", "grp-total", String(sum)));
+    head.appendChild(ctl);
+    host.appendChild(head);
+    if (!items.length) host.appendChild(el("div", "empty-row", "Aucune pièce"));
+
+    items.forEach(it => {
+      const row = el("div", "stock-row");
+      const sw = el("span", "swatch");
+      sw.style.background = "#" + colorFor(it.couleur).toString(16).padStart(6, "0");
+      row.appendChild(sw);
+
+      const label = el("span", "stock-label");
+      label.appendChild(el("span", "stock-type", it.type));
+      label.appendChild(el("span", "stock-color", it.couleur));
+      row.appendChild(label);
+
+      const minus = el("button", "qbtn", "−");
+      minus.setAttribute("aria-label", "Retirer une pièce");
+      minus.addEventListener("click", () => setQty(it, it.quantite - 1));
+      const input = el("input", "qinput");
+      input.type = "number";
+      input.min = "0";
+      input.max = "999";
+      input.value = String(it.quantite);
+      input.addEventListener("change", () => setQty(it, input.value));
+      const plus = el("button", "qbtn", "+");
+      plus.setAttribute("aria-label", "Ajouter une pièce");
+      plus.addEventListener("click", () => setQty(it, it.quantite + 1));
+      const minus10 = el("button", "qbtn ten", "−10");
+      minus10.setAttribute("aria-label", "Retirer dix pièces");
+      minus10.addEventListener("click", () => setQty(it, it.quantite - 10));
+      const plus10 = el("button", "qbtn ten", "+10");
+      plus10.setAttribute("aria-label", "Ajouter dix pièces");
+      plus10.addEventListener("click", () => setQty(it, it.quantite + 10));
+      row.append(minus10, minus, input, plus, plus10);
+      host.appendChild(row);
+    });
+  });
+
+  const usedTotal = ROLE_ORDER.reduce((s, role) => s + groups[role].reduce((a, it) => a + it.quantite, 0), 0);
+  const allTotal = inventory.reduce((s, it) => s + it.quantite, 0);
+  const totalEl = document.getElementById("stockTotal");
+  totalEl.textContent = "";
+  totalEl.appendChild(el("span", "", "Total des pièces"));
+  totalEl.appendChild(el("span", "grp-total", String(usedTotal)));
+
+  document.getElementById("stockNote").textContent = unused
+    ? `${unused} autres lignes de l’inventaire (${allTotal - usedTotal} pièces) ne servent à aucune recette et sont masquées. Inventaire complet : ${allTotal} pièces.`
+    : "";
+}
+
+// Recalcule tout à partir du stock courant
+function refresh(silent) {
+  currentPools = buildPools(inventory);
+  const before = prevCounts;
+  results = analyze(currentPools);
+  const now = {};
+  results.forEach(r => { now[r.recipe.name] = r.possible; });
+  // Différence avec l’état précédent : quelles fleurs sont devenues possibles (ou ne le sont plus)
+  lastDeltas = {};
+  if (!silent && before) {
+    results.forEach(r => {
+      const d = r.possible - (before[r.recipe.name] ?? r.possible);
+      if (d) lastDeltas[r.recipe.name] = d;
+    });
+  }
+  prevCounts = now;
+  gardenPlan = bestMix();
+  const mixNow = {};
+  gardenPlan.forEach(p => { mixNow[p.res.recipe.name] = p.n; });
+  fillSelect();
+  renderSummary();
+  // Fleurs qui apparaissent dans le jardin : elles poussent avec un halo doré
+  const newMap = {};
+  if (selectEl.selectedIndex <= 0) {
+    if (!silent && prevMix) {
+      for (const name of Object.keys(mixNow)) {
+        if (mixNow[name] > (prevMix[name] || 0)) newMap[name] = prevMix[name] || 0;
+      }
+    }
+  } else {
+    const sel = results[selectEl.selectedIndex - 1];
+    const gain = lastDeltas[sel.recipe.name] || 0;
+    if (gain > 0) newMap[sel.recipe.name] = Math.max(0, Math.min(sel.possible, COUNT_CAP) - gain);
+  }
+  prevMix = mixNow;
+  rebuild(newMap);
+  renderStock();
+  showChanges();
+  if (document.activeElement !== jsonInput) {
+    jsonInput.value = inventory.length
+      ? "[\n" + inventory.map(i => "  " + JSON.stringify(i)).join(",\n") + "\n]"
+      : "[]";
+  }
+}
+
+function applyData(data) {
+  if (!Array.isArray(data)) throw new Error("Le JSON doit être un tableau d’objets.");
+  inventory = normalizeInventory(data);
+  refresh(true);
+}
+
+let prevCounts = null;
+let deltaTimer = null;
+const toast = document.getElementById("toast");
+
+// +10 / −10 sur tout un type de pièce (la référence la plus fournie en premier)
+function groupChange(role, delta) {
+  groupApply(role, delta);
+  refresh();
+}
+
+function groupApply(role, delta) {
+  const items = inventory.filter(it => categorize(it.type) === role).sort((a, b) => b.quantite - a.quantite);
+  if (delta > 0) {
+    if (items.length) items[0].quantite = Math.min(999, items[0].quantite + delta);
+    else addToInventory(role, ROLE_COLOR[role], delta);
+  } else {
+    let left = -delta;
+    for (const it of items) {
+      const k = Math.min(it.quantite, left);
+      it.quantite -= k;
+      left -= k;
+      if (left <= 0) break;
+    }
+  }
+}
+
+// +10 / −10 sur toutes les catégories d’un coup (un seul recalcul)
+function allChange(delta) {
+  ROLE_ORDER.forEach(role => groupApply(role, delta));
+  refresh();
+}
+document.getElementById("allPlus").addEventListener("click", () => allChange(10));
+document.getElementById("allMinus").addEventListener("click", () => allChange(-10));
+
+// Bandeau « devenues possibles » : chaque pastille affiche la fleur concernée
+function showChanges() {
+  const entries = Object.entries(lastDeltas);
+  if (!entries.length) return;
+  toast.textContent = "";
+  const onlyGains = entries.every(([, d]) => d > 0);
+  toast.appendChild(el("span", "toast-title", onlyGains ? "Devenues possibles :" : "Changement :"));
+  entries.forEach(([name, d]) => {
+    const chip = el("button", "chip " + (d > 0 ? "up" : "down"), `${d > 0 ? "+" : "−"}${Math.abs(d)} ${name}`);
+    chip.addEventListener("click", () => focusFlower(name, d));
+    toast.appendChild(chip);
+  });
+  toast.classList.add("show");
+  clearTimeout(deltaTimer);
+  deltaTimer = setTimeout(() => {
+    toast.classList.remove("show");
+    lastDeltas = {};
+    renderSummary();
+  }, 5000);
+}
+
+// Affiche la fleur choisie, les nouvelles apparaissent avec un halo doré
+function focusFlower(name, d) {
+  const idx = results.findIndex(r => r.recipe.name === name);
+  if (idx < 0) return;
+  selectEl.selectedIndex = idx + 1;
+  renderSummary();
+  const res = results[idx];
+  rebuild(d > 0 ? { [res.recipe.name]: Math.max(0, Math.min(res.possible, COUNT_CAP) - d) } : {});
+}
+
+// Plante nouvellement possible : elle pousse (rebond) et un anneau doré clignote sous elle
+function markNew(plant) {
+  plant.userData.born = performance.now();
+  const ring = new THREE.Mesh(
+    new THREE.RingGeometry(5.2, 6.4, 48),
+    new THREE.MeshBasicMaterial({ color: 0xffc400, transparent: true, opacity: 0.9, side: THREE.DoubleSide, depthWrite: false })
+  );
+  ring.rotation.x = -Math.PI / 2;
+  ring.position.y = 0.8;
+  plant.add(ring);
+  plant.userData.ring = ring;
+  plant.scale.setScalar((plant.userData.base ?? 1) * 0.01);
+  animList.push(plant);
+}
+
+document.getElementById("addBtn").addEventListener("click", () => {
+  addToInventory(addRole.value, addColor.value, clampInt(addQty.value, 1, 999) || 1);
+  refresh();
+});
+fillBtn.addEventListener("click", () => {
+  if (!lastLeast) return;
+  shortagesForNext(lastLeast).forEach(([k, s]) => {
+    const top = usable(lastLeast.recipe, k, currentPools[k])[0];
+    addToInventory(k, (top && top.couleur) || ROLE_COLOR[k], s);
+  });
+  refresh();
+});
+
+selectEl.addEventListener("change", onSelectionChange);
+document.getElementById("applyBtn").addEventListener("click", () => {
+  try {
+    const text = document.getElementById("jsonInput").value.trim();
+    applyData(text ? JSON.parse(text) : DEFAULT_DATA);
+    jsonMsg.textContent = "";
+  } catch (err) {
+    jsonMsg.textContent = "JSON invalide : " + err.message;
+  }
+});
+document.getElementById("resetBtn").addEventListener("click", () => {
+  document.getElementById("jsonInput").value = "";
+  jsonMsg.textContent = "";
+  applyData(DEFAULT_DATA);
+});
+
+try {
+  applyData(DEFAULT_DATA);
+} catch (e) {
+  missingEl.textContent = "Erreur d’affichage : " + e.message;
+}
+updateCamera();
+animate();
+</script>
+</body>
+</html>
